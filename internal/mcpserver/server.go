@@ -45,6 +45,14 @@ type Options struct {
 	// may use sandboxes. Off by default, so those sessions always get the
 	// read-only tool list. Hosted: MCP_SANDBOX_TOOLS_OAUTH=true.
 	SandboxToolsForOAuthSessions bool
+	// SandboxProbeGate, when set, bounds the sandbox probes one caller can
+	// cause with credentials the Platform API refuses (authcache.go). The
+	// hosted server sets one per request, keyed by client address.
+	SandboxProbeGate ProbeGate
+	// AuditOrganization looks up the credential's organization for the
+	// sandbox tools' audit line: one upstream call per credential, remembered
+	// (tools_sandboxes_audit.go). The hosted server sets it.
+	AuditOrganization bool
 }
 
 // NewWithOptions is New with the switches in Options (tools_sandboxes.go).
@@ -69,6 +77,9 @@ func NewWithOptions(client *Client, opts Options) *mcp.Server {
 			"If a call fails with plan_required, the organization's plan does not include API access: a paid Test Intelligence plan or a paid runner subscription unlocks it (https://buildpulse.io/pricing).",
 	})
 
+	if client != nil {
+		client.auditOrganization = opts.AuditOrganization
+	}
 	registerRunnerTools(s, client)
 	registerTools(s, client)
 	// Agent sandbox tools only for a token whose organization has sandboxes

@@ -119,9 +119,23 @@ cost money, so they are held to different rules from the read tools:
   user's computer. Prompt injection can make an agent run anything there and
   read anything in it, so a sandbox should hold only what the task needs.
 - **Preview URLs are signed by default.** `create_preview_url` returns a URL
-  with a token; `public: true` is an explicit argument, and the tool
-  description tells the model to use it only when the user asks. Every URL
-  expires and can be revoked.
+  with a token. A public URL is a second, explicit step: `public: true` is
+  refused unless `confirm_public: true` is sent with it, it is refused
+  outright for the ports of remote shells, databases and control planes
+  (22, 3306, 5432, 6379 and the like), and the result of a public URL says in
+  plain words that anyone who has it can reach the port. Every URL expires
+  and can be revoked.
+- **Outbound network policy.** `create_sandbox` takes `network`: `full` (the
+  default), `none`, or `allowlist` with `allowed_hosts`. The result reports
+  the policy the API applied.
+- **Sandbox output is data.** The tools that return sandbox content
+  (`run_command`, `get_command_result`, `read_file`) say in their description
+  that it is untrusted and must not be followed as instructions.
+- **A repeated create makes one sandbox.** The create's idempotency key is
+  derived from the credential, the client's session id, the JSON-RPC request
+  id, the arguments and a ten-minute window, so the same call sent twice
+  returns the first sandbox. A call with no session id gets a random key:
+  two clients that share a token are never handed each other's sandbox.
 - **Arguments never choose the host.** Sandbox, snapshot and URL ids, ports
   and region names are checked against fixed patterns before they are put in
   a path or query, and requests go only to `/api` on the pinned Platform API.
@@ -136,9 +150,36 @@ cost money, so they are held to different rules from the read tools:
   per hashed token per rolling minute. Excess calls return a retryable tool
   error (`IsError`), not a transport drop and not a revoked session.
 - **Audit log.** Each tool invocation logs
-  `mcp_audit tool="…" org="…" status="ok|error|rate_limited"`. Org is the
-  `organization_id` argument when present (`-` otherwise). The raw token is
-  never logged (a SHA-256 prefix is used only as the rate-limit key).
+  `mcp_audit tool="…" org="…" status="ok|error|rate_limited" token_key="…" sandbox="…"`.
+  Org is the `organization_id` argument when present; for the sandbox tools,
+  which take none, the hosted server looks up the credential's organization
+  once and remembers it (`-` when it cannot be told). `token_key` is the first
+  16 hex characters of the credential's SHA-256, never the credential.
+  `sandbox` is the sandbox a sandbox tool acted on. An id argument that is
+  not shaped like an id is logged as `invalid`, not as sent. The line never
+  carries a credential, a preview URL or its token, a command, a file path or
+  contents, or anything a tool returned.
+- **Request limits at the edge (hosted).** `cmd/mcp-remote/edge.go`. A
+  request body on `/mcp` is capped at 64 KB. A credential the Platform API
+  has confirmed may use sandboxes may send up to 16 MB (`write_file` takes
+  10 MB). A body over the cap is refused with 413 before it is read. Per
+  task, at most eight bodies between 64 KB and 1 MB and two larger ones are
+  held at once; a request that finds no slot waits a few seconds, unread,
+  and is then asked to retry. Requests are rated per client
+  address and per credential on `/mcp`, and per client address on the OAuth
+  endpoints (dynamic registration keeps its own, slower limit); over the
+  rate the answer is 429 with `Retry-After`. `MCP_EDGE_RATE_LIMITS=off`
+  turns the rates off and leaves the body caps on. The limits are per task
+  and in memory.
+- **Refused credentials are not asked about again and again.** A token the
+  Platform API has answered 401 for three times in a row is answered locally
+  for a minute, a `bp_` string that is not shaped like a token is never sent
+  upstream, and one client address can only cause a bounded number of refused
+  sandbox probes. A session with a token nobody recognises is still listed
+  the read-only tools; each call answers that authentication failed.
+- **`/health` names no host.** It answers `{"status":"ok"}` and nothing about
+  the task that served it. Every response carries
+  `Strict-Transport-Security`.
 - **OAuth revoke.** Hosted `POST /oauth/revoke` (RFC 7009). Access tokens are
   deleted from `mcpSessions` (platform-api then 401s). Refresh tokens are
   popped from the OAuth store. Discovery advertises `revocation_endpoint`.

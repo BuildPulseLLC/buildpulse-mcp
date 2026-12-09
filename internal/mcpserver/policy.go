@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,13 +68,33 @@ func (l *tokenLimiter) allow(key string, now time.Time) bool {
 
 var defaultLimiter = newTokenLimiter()
 
-// auditf is the structured tool audit line (tool / org / status).
-// Tests may replace it. Never include the raw token.
-var auditf = func(tool, org, status string) {
-	if org == "" {
-		org = "-"
+// auditEntry is one tool call in the audit log.
+type auditEntry struct {
+	Tool   string
+	Org    string
+	Status string
+	// TokenKey identifies the credential without being it: the first 16 hex
+	// characters of its SHA-256, which is also how an API token's stored
+	// hash begins.
+	TokenKey string
+	// Sandbox is the sandbox a sandbox tool acted on.
+	Sandbox string
+}
+
+// auditf writes the structured tool audit line. Tests may replace it.
+//
+// The line carries identifiers only. It never carries the credential, a
+// preview URL or its token, a command, a file path or file contents, or
+// anything a tool returned.
+var auditf = func(e auditEntry) {
+	dash := func(s string) string {
+		if s == "" {
+			return "-"
+		}
+		return s
 	}
-	log.Printf("mcp_audit tool=%q org=%q status=%q", tool, org, status)
+	log.Printf("mcp_audit tool=%q org=%q status=%q token_key=%q sandbox=%q",
+		e.Tool, dash(e.Org), e.Status, dash(e.TokenKey), dash(e.Sandbox))
 }
 
 func (c *Client) tokenKey() string {
@@ -83,18 +105,47 @@ func (c *Client) tokenKey() string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func organizationIDFrom(in any) string {
-	b, err := json.Marshal(in)
-	if err != nil {
+// organizationIDFrom reads a tool input's organization_id.
+func organizationIDFrom(in any) string { return inputField(in, "organization_id") }
+
+// auditID is an id argument as the audit line may carry it: the value when
+// it has the shape of an id, "invalid" when the caller sent something else
+// (which is never written to the log), "" when it sent nothing.
+func auditID(v string, shape *regexp.Regexp) string {
+	switch {
+	case v == "":
+		return ""
+	case shape.MatchString(v):
+		return v
+	}
+	return "invalid"
+}
+
+// inputField reads one top-level string argument of a tool input by its JSON
+// name. It looks at that field only: an input can carry megabytes (a file to
+// write), and none of it is copied or encoded to find an id.
+func inputField(in any, name string) string {
+	v := reflect.ValueOf(in)
+	for v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return ""
+		}
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
 		return ""
 	}
-	var w struct {
-		OrganizationID string `json:"organization_id"`
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if f.Type.Kind() != reflect.String || !f.IsExported() {
+			continue
+		}
+		if tag, _, _ := strings.Cut(f.Tag.Get("json"), ","); tag == name {
+			return v.Field(i).String()
+		}
 	}
-	if err := json.Unmarshal(b, &w); err != nil {
-		return ""
-	}
-	return w.OrganizationID
+	return ""
 }
 
 // rateLimitedResult is returned as a plain error so the SDK emits an IsError
@@ -115,20 +166,26 @@ func rateLimitedResult[Out any]() (*mcp.CallToolResult, Out, error) {
 func guarded[In, Out any](c *Client, tool string, h mcp.ToolHandlerFor[In, Out]) mcp.ToolHandlerFor[In, Out] {
 	inner := overageAware(h)
 	return func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-		org := organizationIDFrom(in)
+		entry := auditEntry{Tool: tool, TokenKey: c.tokenKey(),
+			Org:     auditID(organizationIDFrom(in), uuidRe),
+			Sandbox: auditID(inputField(in, "sandbox_id"), sandboxIDRe)}
 		if !defaultLimiter.allow(c.tokenKey(), time.Now()) {
-			auditf(tool, org, "rate_limited")
+			entry.Status = "rate_limited"
+			auditf(entry)
 			return rateLimitedResult[Out]()
 		}
 		res, out, err := inner(ctx, req, in)
-		status := "ok"
+		entry.Status = "ok"
 		switch {
 		case err != nil:
-			status = "error"
+			entry.Status = "error"
 		case res != nil && res.IsError:
-			status = "error"
+			entry.Status = "error"
 		}
-		auditf(tool, org, status)
+		if sandboxTools[tool] {
+			c.completeSandboxAudit(ctx, &entry, out)
+		}
+		auditf(entry)
 		return res, out, err
 	}
 }

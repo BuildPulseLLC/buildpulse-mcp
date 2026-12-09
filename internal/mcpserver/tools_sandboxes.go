@@ -91,6 +91,14 @@ func sandboxVisibilityGet(key string, now time.Time) (bool, bool) {
 	return v.ok, true
 }
 
+// sandboxVisibilityWasVisible reports whether the last answer kept for key,
+// expired or not, was a visible one.
+func sandboxVisibilityWasVisible(key string) bool {
+	sandboxVisibility.Lock()
+	defer sandboxVisibility.Unlock()
+	return sandboxVisibility.m[key].ok
+}
+
 func sandboxVisibilityPut(key string, v visibility, now time.Time) {
 	sandboxVisibility.Lock()
 	defer sandboxVisibility.Unlock()
@@ -122,10 +130,22 @@ func (c *Client) SandboxesVisible(ctx context.Context, opts Options) bool {
 	if !strings.HasPrefix(c.token, "bp_") && !opts.SandboxToolsForOAuthSessions {
 		return false
 	}
+	// A bp_ string that is not shaped like an API token is refused by the
+	// Platform API without a lookup: nothing to ask (authcache.go).
+	if !apiTokenShaped(c.token) {
+		return false
+	}
 	sum := sha256.Sum256([]byte(c.token))
 	key := hex.EncodeToString(sum[:])
 	if ok, hit := sandboxVisibilityGet(key, time.Now()); hit {
 		return ok
+	}
+	// A token never seen working is only asked about while its caller is
+	// within its budget of refused probes; one that was visible before is
+	// always asked again.
+	gate := opts.SandboxProbeGate
+	if gate != nil && !sandboxVisibilityWasVisible(key) && !gate.Allow() {
+		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -133,6 +153,9 @@ func (c *Client) SandboxesVisible(ctx context.Context, opts Options) bool {
 		CostPerMinuteUSD float64 `json:"costPerMinuteUsd"`
 	}
 	status, err := c.sandboxCall(ctx, http.MethodGet, "/api/v1/sandboxes/quote", nil, nil, &q)
+	if gate != nil && status == http.StatusUnauthorized {
+		gate.Refused()
+	}
 	ok := err == nil && status == http.StatusOK && q.CostPerMinuteUSD > 0
 	ttl := sandboxHiddenTTL
 	if ok {
@@ -185,6 +208,10 @@ func (e *SandboxError) Error() string {
 		return msg + ". The sandbox has the most live preview URLs it may have; revoke one with revoke_preview_url."
 	case "preview_unavailable":
 		return msg + ". Preview URLs are not available in this sandbox's region yet."
+	case "idempotency_in_progress":
+		return msg + ". The first send of this create is still running; call list_sandboxes in a few seconds to find the sandbox it made instead of creating another."
+	case "network_unknown_egress", "network_too_many_allow_entries", "network_bad_allow_entry":
+		return msg + ". network is full, none or allowlist; allowed_hosts takes up to 64 host names, *.domains, IPv4 addresses or CIDR ranges."
 	}
 	switch e.Status {
 	case http.StatusConflict:
@@ -204,6 +231,10 @@ func (c *Client) sandboxCall(ctx context.Context, method, path string, params ur
 	full, err := c.resolveAPIURL(path, params)
 	if err != nil {
 		return 0, err
+	}
+	// A token the Platform API keeps refusing is answered here (authcache.go).
+	if c.authRejected() {
+		return http.StatusUnauthorized, &SandboxError{Status: http.StatusUnauthorized, Msg: "the token is missing, invalid or expired"}
 	}
 	var body io.Reader
 	var ctype string
@@ -227,13 +258,20 @@ func (c *Client) sandboxCall(ctx context.Context, method, path string, params ur
 		req.Header.Set("Content-Type", ctype)
 	}
 	if method == http.MethodPost && path == "/api/v1/sandboxes" {
-		req.Header.Set("Idempotency-Key", randomKey())
+		// The key a retry of the same call repeats when the handler could
+		// derive one (tools_sandboxes_idem.go); a fresh one otherwise.
+		key := idempotencyKeyFrom(ctx)
+		if key == "" {
+			key = randomKey()
+		}
+		req.Header.Set("Idempotency-Key", key)
 	}
 	resp, err := sandboxHTTP.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("sandbox API request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	c.noteAuth(resp.StatusCode)
 	b, err := io.ReadAll(io.LimitReader(resp.Body, sandboxMaxReadBytes+1))
 	if err != nil {
 		return resp.StatusCode, fmt.Errorf("read response: %w", err)
@@ -283,27 +321,38 @@ type platformSandbox struct {
 	TimeoutSeconds   int               `json:"timeoutSeconds"`
 	Metadata         map[string]string `json:"metadata"`
 	Failure          string            `json:"failure"`
+	Network          *struct {
+		Egress string   `json:"egress"`
+		Allow  []string `json:"allow"`
+	} `json:"network"`
 }
 
 type sandboxOut struct {
-	ID               string  `json:"id"`
-	Name             string  `json:"name,omitempty"`
-	State            string  `json:"state" jsonschema:"starting, ready, pausing, paused, resuming, deleting, deleted or failed"`
-	Size             string  `json:"size,omitempty"`
-	Region           string  `json:"region,omitempty"`
-	CreatedAt        string  `json:"created_at,omitempty"`
-	CostUSD          float64 `json:"cost_usd" jsonschema:"what the sandbox has cost so far"`
-	CostPerMinuteUSD float64 `json:"cost_per_minute_usd,omitempty"`
-	MaxCostUSD       float64 `json:"max_cost_usd,omitempty" jsonschema:"the sandbox's spend cap"`
-	PauseReason      string  `json:"pause_reason,omitempty" jsonschema:"why a paused sandbox was paused: api, idle, max_run, cost_cap or monthly_cap"`
-	TimeoutSeconds   int     `json:"timeout_seconds,omitempty" jsonschema:"the sandbox is deleted this long after create"`
-	Failure          string  `json:"failure,omitempty"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name,omitempty"`
+	State            string   `json:"state" jsonschema:"starting, ready, pausing, paused, resuming, deleting, deleted or failed"`
+	Size             string   `json:"size,omitempty"`
+	Region           string   `json:"region,omitempty"`
+	CreatedAt        string   `json:"created_at,omitempty"`
+	CostUSD          float64  `json:"cost_usd" jsonschema:"what the sandbox has cost so far"`
+	CostPerMinuteUSD float64  `json:"cost_per_minute_usd,omitempty"`
+	MaxCostUSD       float64  `json:"max_cost_usd,omitempty" jsonschema:"the sandbox's spend cap"`
+	PauseReason      string   `json:"pause_reason,omitempty" jsonschema:"why a paused sandbox was paused: api, idle, max_run, cost_cap or monthly_cap"`
+	TimeoutSeconds   int      `json:"timeout_seconds,omitempty" jsonschema:"the sandbox is deleted this long after create"`
+	Failure          string   `json:"failure,omitempty"`
+	Network          string   `json:"network,omitempty" jsonschema:"the sandbox's outbound network policy: full, none or allowlist"`
+	AllowedHosts     []string `json:"allowed_hosts,omitempty" jsonschema:"with network allowlist: what the sandbox may reach"`
 }
 
 func toSandboxOut(p platformSandbox) sandboxOut {
-	return sandboxOut{ID: p.ID, Name: p.Name, State: p.State, Size: p.Size, Region: p.Region, CreatedAt: p.CreatedAt,
+	out := sandboxOut{ID: p.ID, Name: p.Name, State: p.State, Size: p.Size, Region: p.Region, CreatedAt: p.CreatedAt,
 		CostUSD: p.CostUSD, CostPerMinuteUSD: p.CostPerMinuteUSD, MaxCostUSD: p.MaxCostUSD, PauseReason: p.PauseReason,
 		TimeoutSeconds: p.TimeoutSeconds, Failure: p.Failure}
+	// The policy as the API reports it, never as it was asked for.
+	if p.Network != nil {
+		out.Network, out.AllowedHosts = p.Network.Egress, p.Network.Allow
+	}
+	return out
 }
 
 type platformCommand struct {
@@ -440,6 +489,7 @@ type previewURLOut struct {
 	Token     string `json:"token,omitempty" jsonschema:"for a signed URL, only when it is created; a program can send it as the X-BP-Preview-Token header"`
 	ExpiresAt string `json:"expires_at,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
+	Notice    string `json:"notice,omitempty" jsonschema:"set on a public URL: who can reach the port; tell the user"`
 }
 
 func toPreviewURLOut(p platformPreviewURL) previewURLOut {
@@ -453,9 +503,9 @@ func boolp(v bool) *bool { return &v }
 
 func registerSandboxTools(s *mcp.Server, c *Client) {
 	add := func(name, title, desc string, readOnly, destructive, openWorld bool) *mcp.Tool {
-		return &mcp.Tool{Name: name, Title: title, Description: desc, Annotations: &mcp.ToolAnnotations{
+		return withSandboxNotes(&mcp.Tool{Name: name, Title: title, Description: desc, Annotations: &mcp.ToolAnnotations{
 			Title: title, ReadOnlyHint: readOnly, DestructiveHint: boolp(destructive), OpenWorldHint: boolp(openWorld),
-		}}
+		}})
 	}
 	mcp.AddTool(s, add("create_sandbox", "Create an agent sandbox",
 		"Create a BuildPulse agent sandbox: a private Linux microVM (2 vCPU, 4 GiB memory, 20 GiB disk) with the BuildPulse CI runner image (git, Node, Python, compilers), usually ready within seconds. "+
@@ -510,7 +560,8 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 		false, true, false), guarded(c, "delete_snapshot", deleteSnapshot(c)))
 	mcp.AddTool(s, add("create_preview_url", "Open a preview URL to a sandbox port",
 		"Create an HTTPS URL that proxies to a port inside a sandbox, for HTTP and WebSocket (a dev server, an API under test). "+
-			"By default the URL is signed: it carries a token, and only someone who has the URL can reach the port. `public` true makes the port reachable by anyone who has the URL, with no token; use it only when the user asks for a public link. "+
+			"By default the URL is signed: it carries a token, and only someone who has the URL can reach the port. Use a signed URL unless the user asks for a public link. "+
+			"`public` true makes the port reachable by anyone who has the URL, with no token: it is refused unless `confirm_public` is also true, which is only for when the user has said the port may be open to the internet, and it is refused for ports of remote shells, databases and control planes (22, 3306, 5432, 6379 and the like). "+
 			"The URL stops working when it expires (ttl_minutes, default one day), when it is revoked, or when the sandbox is deleted; a paused sandbox answers 503 through it. The signed URL and its token are only returned here, not by list_preview_urls.",
 		false, false, true), guarded(c, "create_preview_url", createPreviewURL(c)))
 	mcp.AddTool(s, add("list_preview_urls", "List a sandbox's preview URLs",
@@ -529,10 +580,13 @@ type createSandboxInput struct {
 	MaxCostUSD     *float64 `json:"max_cost_usd,omitempty" jsonschema:"hard spend cap in US dollars (default 0.25, 0.01 to 25); the sandbox is paused before it would cost more"`
 	Region         string   `json:"region,omitempty" jsonschema:"where the sandbox runs, a name from list_sandbox_regions such as us-west-2, us-east-1 or eu-central-1 (default the organization's default region); leave it out with snapshot_id"`
 	SnapshotID     string   `json:"snapshot_id,omitempty" jsonschema:"start from this snapshot (an id from create_snapshot or list_snapshots) instead of a fresh image"`
+	// Network and AllowedHosts are the sandbox's outbound network policy.
+	Network      string   `json:"network,omitempty" jsonschema:"what the sandbox may connect out to: full (default, the internet), none (no outbound connections), or allowlist (only the hosts in allowed_hosts). Choose none or allowlist when the code or data in the sandbox is not trusted"`
+	AllowedHosts []string `json:"allowed_hosts,omitempty" jsonschema:"with network allowlist: up to 64 host names (example.com), wildcard domains (*.example.com), IPv4 addresses or CIDR ranges the sandbox may reach"`
 }
 
 func createSandbox(c *Client) mcp.ToolHandlerFor[createSandboxInput, sandboxOut] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, in createSandboxInput) (*mcp.CallToolResult, sandboxOut, error) {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in createSandboxInput) (*mcp.CallToolResult, sandboxOut, error) {
 		minutes := in.TimeoutMinutes
 		if minutes == 0 {
 			minutes = sandboxDefaultTimeoutMinutes
@@ -571,8 +625,20 @@ func createSandbox(c *Client) mcp.ToolHandlerFor[createSandboxInput, sandboxOut]
 		if in.SnapshotID != "" {
 			body["snapshotId"] = in.SnapshotID
 		}
+		network, err := sandboxNetworkPolicy(in.Network, in.AllowedHosts)
+		if err != nil {
+			return nil, sandboxOut{}, err
+		}
+		// Sent only when the caller chose one: absent, the API's default
+		// (full) applies.
+		if network != nil {
+			body["network"] = network
+		}
+		// A repeat of this same call (same request id, same arguments) must
+		// answer with the first sandbox, not make a second one.
+		ctx = withIdempotencyKey(ctx, createSandboxKey(c, req, body, time.Now()))
 		var p platformSandbox
-		if _, err := c.sandboxCall(ctx, http.MethodPost, "/api/v1/sandboxes", nil, body, &p); err != nil {
+		if err := createSandboxOnce(ctx, c, body, &p); err != nil {
 			return nil, sandboxOut{}, err
 		}
 		return nil, toSandboxOut(p), nil
@@ -966,10 +1032,12 @@ func previewPortPath(sandboxID string, port int) string {
 }
 
 type createPreviewURLInput struct {
-	SandboxID  string `json:"sandbox_id"`
-	Port       int    `json:"port" jsonschema:"the port inside the sandbox (1 to 65535)"`
-	Public     bool   `json:"public,omitempty" jsonschema:"true: anyone who has the URL can reach the port, with no token (default false: a signed URL)"`
-	TTLMinutes int    `json:"ttl_minutes,omitempty" jsonschema:"the URL expires this many minutes after it is created (1 to 10080; default one day)"`
+	SandboxID string `json:"sandbox_id"`
+	Port      int    `json:"port" jsonschema:"the port inside the sandbox (1 to 65535)"`
+	Public    bool   `json:"public,omitempty" jsonschema:"true: anyone who has the URL can reach the port, with no token (default false: a signed URL); needs confirm_public"`
+	// ConfirmPublic makes a public URL a deliberate second step.
+	ConfirmPublic bool `json:"confirm_public,omitempty" jsonschema:"must be true together with public: set it only after the user has said this port may be reachable from the internet with no token"`
+	TTLMinutes    int  `json:"ttl_minutes,omitempty" jsonschema:"the URL expires this many minutes after it is created (1 to 10080; default one day)"`
 }
 
 func createPreviewURL(c *Client) mcp.ToolHandlerFor[createPreviewURLInput, previewURLOut] {
@@ -983,6 +1051,20 @@ func createPreviewURL(c *Client) mcp.ToolHandlerFor[createPreviewURLInput, previ
 		if in.TTLMinutes < 0 || in.TTLMinutes > previewMaxTTLMinutes {
 			return nil, previewURLOut{}, fmt.Errorf("ttl_minutes must be 1 to %d", previewMaxTTLMinutes)
 		}
+		if in.ConfirmPublic && !in.Public {
+			return nil, previewURLOut{}, errors.New("confirm_public only applies with public: true; leave both out for a signed URL")
+		}
+		if in.Public {
+			// A public URL is refused for the ports of services that are
+			// commonly open with no authentication, and is otherwise a
+			// second, explicit step.
+			if what, sensitive := sensitivePublicPorts[in.Port]; sensitive {
+				return nil, previewURLOut{}, fmt.Errorf("port %d (%s) cannot have a public URL. Create a signed URL instead (leave public out): only someone who has that URL can reach the port", in.Port, what)
+			}
+			if !in.ConfirmPublic {
+				return nil, previewURLOut{}, fmt.Errorf("a public URL lets anyone who has it reach port %d of the sandbox with no token. Nothing was created. If the user has said this port may be open to the internet, call again with public: true and confirm_public: true; otherwise leave public out for a signed URL", in.Port)
+			}
+		}
 		body := map[string]any{"public": in.Public}
 		if in.TTLMinutes > 0 {
 			body["ttlSeconds"] = in.TTLMinutes * 60
@@ -991,7 +1073,12 @@ func createPreviewURL(c *Client) mcp.ToolHandlerFor[createPreviewURLInput, previ
 		if _, err := c.sandboxCall(ctx, http.MethodPost, previewPortPath(in.SandboxID, in.Port), nil, body, &p); err != nil {
 			return nil, previewURLOut{}, err
 		}
-		return nil, toPreviewURLOut(p), nil
+		out := toPreviewURLOut(p)
+		// Said from what the API answered, not from what was asked for.
+		if out.Public {
+			out.Notice = publicPreviewNotice
+		}
+		return nil, out, nil
 	}
 }
 

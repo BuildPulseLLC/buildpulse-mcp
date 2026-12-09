@@ -150,6 +150,9 @@ type Client struct {
 	orgsCache   []orgOut
 	orgsCached  bool
 	orgsExpires time.Time
+
+	// auditOrganization: Options.AuditOrganization, set by NewWithOptions.
+	auditOrganization bool
 }
 
 // orgsCacheTTL bounds how stale a memoized organization roster may be.
@@ -281,6 +284,11 @@ func (c *Client) Get(ctx context.Context, path string, params url.Values) ([]byt
 	if err != nil {
 		return nil, "", err
 	}
+	// A token the Platform API keeps refusing is answered here for a short
+	// while instead of being sent upstream again (authcache.go).
+	if c.authRejected() {
+		return nil, "", errTokenRejected
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", full, nil)
 	if err != nil {
 		return nil, "", err
@@ -299,6 +307,7 @@ func (c *Client) Get(ctx context.Context, path string, params url.Values) ([]byt
 		return nil, "", fmt.Errorf("platform API request failed: %w", err)
 	}
 	defer resp.Body.Close()
+	c.noteAuth(resp.StatusCode)
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -307,7 +316,7 @@ func (c *Client) Get(ctx context.Context, path string, params url.Values) ([]byt
 
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
-		return nil, "", fmt.Errorf("authentication failed (401): the token is missing, invalid or expired")
+		return nil, "", errTokenRejected
 	case http.StatusForbidden:
 		if pe := parsePlanRequired(body); pe != nil {
 			return nil, "", pe

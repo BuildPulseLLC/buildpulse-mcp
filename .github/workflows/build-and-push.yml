@@ -50,12 +50,21 @@ env:
 # Third-party actions are pinned to a commit, with the release it is in the
 # comment; Dependabot (github-actions) moves both together.
 #
-# This repository is public and this workflow runs on pull_request. A pull
-# request from a fork must never build an image, enter a deployment
-# environment or apply Terraform with its own code, so every job below is
-# skipped unless the head branch lives in this repository. A skipped job
-# still reports to branch protection, so a fork PR is not left blocked; it
-# is built and deployed to dev when a maintainer pushes it to a branch here.
+# This repository is public and this workflow runs on pull_request. Every job
+# below is skipped when the head branch lives in a fork, so approving a
+# fork's run does not build its code on our runners, enter a deployment
+# environment or apply Terraform. A skipped job still reports to branch
+# protection, so a fork PR is not left blocked; it is built and deployed to
+# dev when a maintainer pushes it to a branch here.
+#
+# This is a guard for the ordinary case, not a boundary. On pull_request
+# GitHub runs the workflow file from the pull request itself, so a fork can
+# delete these conditions. What stops such a run from doing harm is outside
+# this file: GitHub gives a fork's pull_request run no OIDC token, no secrets
+# and a read-only token, the deploy role only trusts this repository's
+# deployment environments, and the repository setting that requires approval
+# before a fork's workflows run. A pull request that edits this file needs
+# that approval read with care.
 jobs:
   test:
     # Unit tests on every push and same-repository pull request. No AWS, no

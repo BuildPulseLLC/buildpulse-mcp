@@ -52,9 +52,9 @@ package main
 //      reads env vars but tolerates missing values (returns 501 with a
 //      clear message).
 //
-//   4. **Scopes** — currently a single `buildpulse.read` scope. If we
-//      ever issue write capabilities (e.g. quarantine tests), add a
-//      `buildpulse.write` scope and enforce per-tool.
+//   4. **Scopes**: `buildpulse.read`, which every authorization carries,
+//      and `buildpulse.jobs.exec` for the run_in_job tool, which exists only
+//      while the operator has that tool turned on. See oauth_scope.go.
 //
 //   5. **Token revocation** — RFC 7009 POST /oauth/revoke. Access tokens
 //      are deleted from mcpSessions; refresh tokens are popped from the
@@ -97,7 +97,8 @@ const (
 	// web app (Amplify) behaves.
 	refreshTokenTTL = 30 * 24 * time.Hour
 
-	// Single scope today. Read-only.
+	// The scope every authorization carries. Read-only. The one other scope
+	// is jobExecScope (oauth_scope.go).
 	defaultScope = "buildpulse.read"
 
 	// Cognito Hosted UI domain. Resolved at request time so deploys can
@@ -142,6 +143,11 @@ type oauthServer struct {
 	// registerLimiter bounds unauthenticated writes to the (durable,
 	// un-TTL'd) clients table. See register_guard.go.
 	registerLimiter *rateLimiter
+
+	// jobExec is the operator's switch for run_in_job (MCP_JOB_EXEC_TOOL=on).
+	// Only with it on is the buildpulse.jobs.exec scope advertised, shown on
+	// the consent screen and granted. See oauth_scope.go.
+	jobExec bool
 }
 
 func newOAuthServer(store Store, cr crypter) *oauthServer {
@@ -160,6 +166,7 @@ func newOAuthServer(store Store, cr crypter) *oauthServer {
 		crypter:         cr,
 		http:            &http.Client{Timeout: 10 * time.Second},
 		registerLimiter: newRateLimiter(registerRateLimit, registerRateWindow),
+		jobExec:         jobExecOn(getenv),
 	}
 }
 
@@ -351,7 +358,7 @@ func (s *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Record the scopes this server has, not whatever was sent (oauth_scope.go).
-	scope, droppedScopes, err := normalizeScope(scope)
+	scope, droppedScopes, err := normalizeScopeFor(scope, s.scopes())
 	if err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_scope", err.Error())
 		return
@@ -474,6 +481,7 @@ func (s *oauthServer) callback(w http.ResponseWriter, r *http.Request) {
 		ConsentKey:  consentKey,
 		Recognised:  recognised,
 		DestLabel:   destLabel,
+		JobExec:     hasScope(pending.Scope, jobExecScope),
 	})
 }
 
@@ -585,13 +593,18 @@ func (s *oauthServer) tokenAuthorizationCode(w http.ResponseWriter, r *http.Requ
 
 	accessToken := randomHex(20) // 40-hex chars; persisted to mcpSessions (separate from apiTokens)
 
+	// What the person approved, less anything this server no longer grants.
+	// It is what the session records, what the token response reports and
+	// what every refresh of this session starts from.
+	scope := s.stillGranted(auth.Scope)
+
 	// Persist the session in DocumentDB so platform-api's auth
 	// middleware accepts the token on tool calls. Errors are logged
 	// but don't fail the OAuth flow — the downstream 401 (if any) is
 	// the actionable surface; the OAuth client did nothing wrong.
 	if perr := persistMCPSession(
 		r.Context(), accessToken, auth.UserSubject, auth.UserEmail,
-		auth.OrganizationIDs, accessTokenTTL,
+		auth.OrganizationIDs, scopeList(scope), accessTokenTTL,
 	); perr != nil {
 		log.Printf("persistMCPSession failed for %s (%d orgs): %v", auth.UserEmail, len(auth.OrganizationIDs), perr)
 	} else {
@@ -602,7 +615,7 @@ func (s *oauthServer) tokenAuthorizationCode(w http.ResponseWriter, r *http.Requ
 		"access_token": accessToken,
 		"token_type":   "Bearer",
 		"expires_in":   int(accessTokenTTL.Seconds()),
-		"scope":        auth.Scope,
+		"scope":        scope,
 	}
 
 	// Issue a refresh token only if we captured an (encrypted) upstream
@@ -614,7 +627,7 @@ func (s *oauthServer) tokenAuthorizationCode(w http.ResponseWriter, r *http.Requ
 		rt := &refreshToken{
 			HashedToken:       hashTokenB64(refreshTokenStr),
 			ClientID:          auth.ClientID,
-			Scope:             auth.Scope,
+			Scope:             scope,
 			UserSubject:       auth.UserSubject,
 			UserEmail:         auth.UserEmail,
 			OrganizationIDs:   auth.OrganizationIDs,
@@ -705,8 +718,14 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 		orgIDs = rt.OrganizationIDs
 	}
 
+	// The scopes are the ones this session was approved with, carried from
+	// refresh to refresh. A `scope` parameter on this request is not read:
+	// a refresh never adds a scope, so a session approved without
+	// buildpulse.jobs.exec gets it only by signing in and approving again.
+	scope := s.stillGranted(rt.Scope)
+
 	accessToken := randomHex(20)
-	if perr := persistMCPSession(r.Context(), accessToken, sub, email, orgIDs, accessTokenTTL); perr != nil {
+	if perr := persistMCPSession(r.Context(), accessToken, sub, email, orgIDs, scopeList(scope), accessTokenTTL); perr != nil {
 		// Best-effort, same as the code grant: return the token anyway;
 		// the downstream 401 (if any) is the actionable surface.
 		log.Printf("tokenRefresh: persistMCPSession failed for %s: %v", email, perr)
@@ -718,7 +737,7 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 		"access_token": accessToken,
 		"token_type":   "Bearer",
 		"expires_in":   int(accessTokenTTL.Seconds()),
-		"scope":        rt.Scope,
+		"scope":        scope,
 	}
 
 	// Rotate: mint a new refresh token carrying the SAME upstream Cognito
@@ -731,7 +750,7 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 	if perr := s.store.PutRefresh(r.Context(), &refreshToken{
 		HashedToken:       hashTokenB64(newRefresh),
 		ClientID:          rt.ClientID,
-		Scope:             rt.Scope,
+		Scope:             scope,
 		UserSubject:       sub,
 		UserEmail:         email,
 		OrganizationIDs:   orgIDs,
@@ -766,7 +785,7 @@ func (s *oauthServer) metadata(w http.ResponseWriter, r *http.Request) {
 		"code_challenge_methods_supported":           []string{"S256"},
 		"token_endpoint_auth_methods_supported":      []string{"none"},
 		"revocation_endpoint_auth_methods_supported": []string{"none"},
-		"scopes_supported":                           []string{defaultScope},
+		"scopes_supported":                           s.scopes(),
 		"service_documentation":                      "https://platform.buildpulse.io/docs/mcp",
 	}
 	if !configured {

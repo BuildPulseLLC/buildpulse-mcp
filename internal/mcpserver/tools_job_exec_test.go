@@ -308,8 +308,8 @@ func TestRunInJobTimeoutBounds(t *testing.T) {
 		}
 	}
 	// The client waits a little longer than the longest command.
-	if got := jobExecHTTP.Timeout.Seconds(); got != 320 || got <= jobExecMaxTimeoutSeconds {
-		t.Errorf("client timeout %v s, want 320 (above the %d s command limit)", got, jobExecMaxTimeoutSeconds)
+	if got := jobExecHTTP.Timeout.Seconds(); got != 350 || got < jobExecMaxTimeoutSeconds+40 {
+		t.Errorf("client timeout %v s, want 350 (the platform API can take the %d s command limit plus 40 s)", got, jobExecMaxTimeoutSeconds)
 	}
 }
 

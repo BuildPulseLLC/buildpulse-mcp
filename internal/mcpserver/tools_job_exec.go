@@ -52,7 +52,7 @@ const (
 // jobExecHTTP outlives the 30 s client: the call returns when the command
 // does, and a command may run for jobExecMaxTimeoutSeconds. A little above
 // that, so the API's own answer about a timeout arrives first.
-var jobExecHTTP = &http.Client{Timeout: 320 * time.Second, CheckRedirect: sameHostRedirect}
+var jobExecHTTP = &http.Client{Timeout: 350 * time.Second, CheckRedirect: sameHostRedirect}
 
 // jobLinkRe is a GitHub Actions job link. The Platform API reads the
 // repository and the job from it; this keeps anything that is plainly not

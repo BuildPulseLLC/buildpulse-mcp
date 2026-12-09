@@ -49,9 +49,11 @@ a tool:
    and `internal/mcpserver/annotations_test.go` fail if the counts drift.
 4. Add an entry under "Unreleased" in `CHANGELOG.md`.
 
-This server ships no write tools. If you want to add one, open an
-issue first — the threat model in `SECURITY.md` assumes a read-only
-surface.
+The only write tools are the agent sandbox tools
+(`internal/mcpserver/tools_sandboxes.go`), which are offered only to
+organizations that have sandboxes. If you want to add another write
+tool, open an issue first: the threat model in `SECURITY.md` assumes a
+read-only surface for every other session.
 
 ## Pull requests
 

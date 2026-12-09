@@ -127,6 +127,7 @@ func main() {
 		platformURL: platformURL,
 		hostname:    hostname,
 		oauth:       oauth,
+		tools:       sandboxToolOptions(os.Getenv),
 	})
 
 	srv := &http.Server{
@@ -292,6 +293,23 @@ type serverDeps struct {
 	hostname string
 	// oauth owns the authorization-server endpoints.
 	oauth *oauthServer
+	// tools are the tool-list switches (sandboxToolOptions).
+	tools mcpserver.Options
+}
+
+// sandboxToolOptions reads the hosted server's two sandbox switches.
+//
+//	MCP_SANDBOX_TOOLS=off        no session is offered the agent sandbox
+//	                             tools. Unset: a bp_ API token whose
+//	                             organization has sandboxes is.
+//	MCP_SANDBOX_TOOLS_OAUTH=true also ask for OAuth sessions (chat
+//	                             connectors). Unset: an OAuth session always
+//	                             gets the read-only tool list.
+func sandboxToolOptions(getenv func(string) string) mcpserver.Options {
+	return mcpserver.Options{
+		SandboxToolsOff:              strings.EqualFold(strings.TrimSpace(getenv("MCP_SANDBOX_TOOLS")), "off"),
+		SandboxToolsForOAuthSessions: strings.EqualFold(strings.TrimSpace(getenv("MCP_SANDBOX_TOOLS_OAUTH")), "true"),
+	}
 }
 
 // newHandler builds the complete routing table plus the middleware chain.
@@ -346,7 +364,7 @@ func newHandler(d serverDeps) http.Handler {
 				return nil
 			}
 			client := mcpserver.NewClient(d.platformURL, token)
-			return mcpserver.New(client)
+			return mcpserver.NewWithOptions(client, d.tools)
 		},
 		&mcp.StreamableHTTPOptions{Stateless: true},
 	)

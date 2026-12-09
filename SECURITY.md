@@ -29,6 +29,11 @@ scopes every analytics query. MCP must not invent a second policy that
 contradicts that, but it *does* validate arguments and pin egress so a
 compromised agent cannot aim HTTP somewhere else.
 
+The one exception is the agent sandbox tools (below): they are write tools,
+offered only to a `bp_` token with the `sandbox:write` scope in an
+organization that has sandboxes. Every other session sees the read-only
+surface this document describes, unchanged.
+
 ## Trust boundaries
 
 1. **The model is untrusted.** Tool schemas are advertised on purpose (MCP).
@@ -72,14 +77,58 @@ These ideas show up in generic "secure your MCP" write-ups. They assume
 write/fetch/code-exec tools we do not ship, and they would kneecap triage:
 
 - **Human-in-the-loop on read tools.** Confirming every `find_flaky_tests`
-  call breaks Cursor/Claude. HITL belongs on a future `buildpulse.write`
-  scope only.
+  call breaks Cursor/Claude. Confirmation belongs on the write tools (the
+  agent sandbox tools declare their hints for that).
 - **Hiding tool lists or blocking multi-step sessions.** That *is* how
   customers use the product.
 - **Session-kill on "intent change."** Power users chain many reads after a
   quiet start. Prefer generous rate limits (implemented: 120 tool calls per
   token per minute, retryable tool result, session stays up) over killing
   the session.
+
+## Agent sandbox tools
+
+Seventeen tools (`create_sandbox`, `run_command`, `get_command_result`,
+`write_file`, `read_file`, `list_sandboxes`, `pause_sandbox`,
+`resume_sandbox`, `delete_sandbox`, `list_sandbox_regions`,
+`create_snapshot`, `list_snapshots`, `get_snapshot`, `delete_snapshot`,
+`create_preview_url`, `list_preview_urls`, `revoke_preview_url`) drive
+BuildPulse agent sandboxes through the Platform API. They change state and
+cost money, so they are held to different rules from the read tools:
+
+- **Who is offered them.** Only a session whose token is a `bp_` API token
+  and for which the Platform API answers a sandbox quote: the organization
+  has sandboxes and the token carries the `sandbox:write` scope, which is
+  chosen when the token is created and is absent from every other token.
+  The answer is cached per token
+  (5 minutes when offered, 1 minute when not). Any other answer, a timeout
+  included, hides them. A tool that is not offered is not registered, so a
+  call to it is refused as unknown. `internal/mcpserver/tools_sandboxes.go`.
+- **OAuth sessions never see them.** A chat connector's OAuth session gets
+  the read-only list and is not asked about. `MCP_SANDBOX_TOOLS_OAUTH=true`
+  would ask the Platform API on their behalf; it refuses them today.
+- **Operator switch.** `MCP_SANDBOX_TOOLS=off` (hosted) or
+  `BUILDPULSE_SANDBOX_TOOLS=off` (stdio) removes them for everyone.
+- **A chat cannot leave a machine billing.** Every sandbox created here has
+  a lifetime (default 60 minutes, at most 24 hours) and a hard spend cap
+  (default $0.25, at most $25), and the platform pauses an idle sandbox
+  after 15 minutes. The caps are enforced by the platform, not by this
+  server.
+- **The sandbox is the blast radius of `run_command`.** Commands run inside
+  the customer's own microVM, never on the MCP server and never on the
+  user's computer. Prompt injection can make an agent run anything there and
+  read anything in it, so a sandbox should hold only what the task needs.
+- **Preview URLs are signed by default.** `create_preview_url` returns a URL
+  with a token; `public: true` is an explicit argument, and the tool
+  description tells the model to use it only when the user asks. Every URL
+  expires and can be revoked.
+- **Arguments never choose the host.** Sandbox, snapshot and URL ids, ports
+  and region names are checked against fixed patterns before they are put in
+  a path or query, and requests go only to `/api` on the pinned Platform API.
+- **Annotations.** Tools that remove something (`delete_sandbox`,
+  `delete_snapshot`, `revoke_preview_url`) declare `destructiveHint`, so
+  clients that confirm destructive calls will ask first. `run_command` and
+  `create_preview_url` declare `openWorldHint`.
 
 ## Rate limits, audit log, and revocation
 

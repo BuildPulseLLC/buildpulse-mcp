@@ -122,6 +122,13 @@ resource "aws_ecs_task_definition" "definition" {
         # run_in_job and its permission: off unless this environment is listed
         # as "on" in var.job_exec_tool.
         { name = "MCP_JOB_EXEC_TOOL", value = lookup(var.job_exec_tool, var.environment, "off") },
+        # Which OAuth sessions (chat connectors) may be offered the agent
+        # sandbox tools on the consent screen. One switch per client surface,
+        # see cmd/mcp-remote/sandbox_grant.go and variables.tf. A bp_ API token
+        # is not affected by either; MCP_SANDBOX_TOOLS=off (not set here)
+        # would turn the tools off for everyone.
+        { name = "MCP_SANDBOX_TOOLS_OAUTH", value = var.sandbox_tools_oauth[var.environment] ? "true" : "false" },
+        { name = "MCP_SANDBOX_TOOLS_CHATGPT", value = var.sandbox_tools_chatgpt[var.environment] ? "true" : "false" },
         # DocumentDB — needed so cmd/mcp-remote/mongo.go can resolve
         # the Cognito user → memberships → org UUIDs on OAuth callback
         # and persist the resulting mcpSession. Without this, OAuth

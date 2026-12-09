@@ -350,8 +350,14 @@ func (s *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusBadRequest, "invalid_request", "code_challenge_method must be 'S256'")
 		return
 	}
-	if scope == "" {
-		scope = defaultScope
+	// Record the scopes this server has, not whatever was sent (oauth_scope.go).
+	scope, droppedScopes, err := normalizeScope(scope)
+	if err != nil {
+		oauthError(w, http.StatusBadRequest, "invalid_scope", err.Error())
+		return
+	}
+	if len(droppedScopes) > 0 {
+		log.Printf("authorize: client=%s asked for %d unsupported scope(s) %q; granting %q", clientID, len(droppedScopes), droppedScopes, scope)
 	}
 
 	internalState := randomHex(16)
@@ -656,6 +662,12 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 	if clientID != "" && rt.ClientID != clientID {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "refresh_token was issued to a different client")
 		return
+	}
+	if clientID == "" {
+		// A public client is expected to name itself here, and the token is
+		// then bound to it by the check above. It is not required yet: this
+		// line is how we learn which clients leave it out before it is.
+		log.Printf("tokenRefresh: no client_id presented (token was issued to client=%s); accepted", rt.ClientID)
 	}
 
 	// Recover the upstream Cognito refresh token and re-authenticate.

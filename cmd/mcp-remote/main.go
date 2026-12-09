@@ -130,13 +130,7 @@ func main() {
 		tools:       sandboxToolOptions(os.Getenv),
 	})
 
-	srv := &http.Server{
-		Addr:         ":" + port,
-		Handler:      handler,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 0, // Streamable HTTP keeps the connection open for SSE.
-		IdleTimeout:  60 * time.Second,
-	}
+	srv := newHTTPServer(":"+port, handler) // timeouts and caps: edge.go
 
 	go func() {
 		log.Printf("buildpulse-mcp-remote listening on :%s (env=%s, platform=%s)", port, env, platformURL)
@@ -172,7 +166,9 @@ func extractToken(header string) (string, error) {
 	}
 	scheme := strings.ToLower(parts[0])
 	if scheme != "bearer" && scheme != "token" {
-		return "", fmt.Errorf("unsupported Authorization scheme %q (use Bearer or token)", parts[0])
+		// The scheme is not echoed: a credential sent with no scheme and a
+		// space in it would otherwise end up in the error, and the log.
+		return "", fmt.Errorf("unsupported Authorization scheme (use Bearer or token)")
 	}
 	token := strings.TrimSpace(parts[1])
 	if token == "" {
@@ -197,7 +193,7 @@ func requireBearer(next http.Handler) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := extractToken(r.Header.Get("Authorization")); err != nil {
-			log.Printf("challenging unauthenticated MCP request: %v (remote=%s)", err, r.RemoteAddr)
+			log.Printf("challenging unauthenticated MCP request: %v (ip=%s)", err, clientIP(r))
 			w.Header().Set("WWW-Authenticate", challenge)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
@@ -286,10 +282,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 type serverDeps struct {
 	// platformURL is the upstream platform-api the MCP tools call.
 	platformURL string
-	// hostname is captured at startup so /health and other endpoints can
-	// echo back which ECS task served the request — used to verify ALB
-	// target-group stickiness from the outside. On Fargate this is
-	// `ip-10-0-x-y` derived from the task ENI.
+	// hostname is the task's own name, captured at startup. It is an
+	// internal address (on Fargate, `ip-10-0-x-y` from the task ENI), so it
+	// is never sent to a client: /health used to echo it and no longer does.
 	hostname string
 	// oauth owns the authorization-server endpoints.
 	oauth *oauthServer
@@ -326,11 +321,28 @@ func newHandler(d serverDeps) http.Handler {
 	// /sitemap.xml, /llms.txt. Exact-match patterns; see public.go.
 	registerPublicRoutes(mux)
 
+	// The load balancer's health check, and nothing more: it says the process
+	// is serving, not which task or host it is.
 	mux.HandleFunc("GET "+healthPath, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("X-Instance-Id", d.hostname)
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "instance": d.hostname})
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	})
+
+	// Request limits for /mcp and the OAuth endpoints: edge.go.
+	limits := newEdgeLimits(os.Getenv)
+	// toolOptions are the tool-list switches for one request: the process's
+	// own, plus the caller's budget of refused sandbox probes and the
+	// organization lookup for the sandbox audit line.
+	toolOptions := func(r *http.Request) mcpserver.Options {
+		o := d.tools
+		o.SandboxProbeGate = limits.probeGate(r)
+		o.AuditOrganization = true
+		return o
+	}
+	// mayUseSandboxes is the same cached answer the tool list is built from.
+	mayUseSandboxes := func(r *http.Request, token string) bool {
+		return mcpserver.NewClient(d.platformURL, token).SandboxesVisible(r.Context(), toolOptions(r))
+	}
 
 	// The Streamable HTTP MCP transport. The Go SDK's
 	// NewStreamableHTTPHandler asks us for a *Server per inbound
@@ -364,11 +376,11 @@ func newHandler(d serverDeps) http.Handler {
 				return nil
 			}
 			client := mcpserver.NewClient(d.platformURL, token)
-			return mcpserver.NewWithOptions(client, d.tools)
+			return mcpserver.NewWithOptions(client, toolOptions(r))
 		},
 		&mcp.StreamableHTTPOptions{Stateless: true},
 	)
-	guarded := requireBearer(streamable)
+	guarded := limits.guardMCP(requireBearer(streamable), mayUseSandboxes)
 	mux.Handle("/mcp", guarded)
 	mux.Handle("/mcp/", guarded)
 
@@ -414,11 +426,13 @@ func newHandler(d serverDeps) http.Handler {
 	// in-memory otherwise. See store.go for the design.
 	mux.HandleFunc("GET "+wellKnownOAuth, d.oauth.metadata)
 	mux.HandleFunc("POST /oauth/register", d.oauth.register)
-	mux.HandleFunc("GET /oauth/authorize", d.oauth.authorize)
-	mux.HandleFunc("GET /oauth/callback", d.oauth.callback)
-	mux.HandleFunc("POST /oauth/consent", d.oauth.consent)
-	mux.HandleFunc("POST /oauth/token", d.oauth.token)
-	mux.HandleFunc("POST /oauth/revoke", d.oauth.revoke)
+	// Registration keeps its own, slower limiter (register_guard.go); the
+	// rest are rated per client address and their bodies capped (edge.go).
+	mux.Handle("GET /oauth/authorize", limits.guardOAuth(limits.oauthAuthorize, "oauth authorize", d.oauth.authorize))
+	mux.Handle("GET /oauth/callback", limits.guardOAuth(limits.oauthOther, "oauth callback", d.oauth.callback))
+	mux.Handle("POST /oauth/consent", limits.guardOAuth(limits.oauthOther, "oauth consent", d.oauth.consent))
+	mux.Handle("POST /oauth/token", limits.guardOAuth(limits.oauthToken, "oauth token", d.oauth.token))
+	mux.Handle("POST /oauth/revoke", limits.guardOAuth(limits.oauthOther, "oauth revoke", d.oauth.revoke))
 
 	// RFC 9728 OAuth 2.0 Protected Resource Metadata. Newer MCP
 	// clients (Claude Code, Cursor) probe this endpoint to learn
@@ -458,5 +472,5 @@ func newHandler(d serverDeps) http.Handler {
 		})
 	}
 
-	return withRequestID(withLogging(withCORS(mux)))
+	return withReadDeadlineControl(withRequestID(withLogging(withHSTS(withCORS(mux)))))
 }

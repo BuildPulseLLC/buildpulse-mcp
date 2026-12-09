@@ -101,16 +101,17 @@ func resolveUserOrgs(ctx context.Context, cognitoSub, cognitoEmail string) ([]st
 	var user struct {
 		ID string `bson:"id"`
 	}
+	// By subject only. There used to be a second lookup by email for users
+	// whose record was not keyed by their subject yet. No sign-in reaches
+	// here without one that is: the pre-token-generation trigger upserts the
+	// record under the subject before Cognito issues any token. What the
+	// email lookup could still do was match a different person's record,
+	// because an email address in an ID token is not proof of owning it
+	// unless email_verified says so, and nothing here checked that.
+	// (cognitoEmail stays in the signature for the callers' log lines.)
 	err := db.Collection("users").FindOne(ctx, bson.M{"id": cognitoSub}).Decode(&user)
 	if err != nil {
-		// Fall back to email lookup for users whose `id` field hasn't
-		// been migrated from the legacy `google_XXX` Cognito username
-		// to the modern `sub` UUID (per cognito-lambdas
-		// MigrateMembershipUserId in pre-token-generation).
-		err = db.Collection("users").FindOne(ctx, bson.M{"email": cognitoEmail}).Decode(&user)
-		if err != nil {
-			return nil, fmt.Errorf("no user record for sub=%s or email=%s: %w", cognitoSub, cognitoEmail, err)
-		}
+		return nil, fmt.Errorf("no user record for sub=%s: %w", cognitoSub, err)
 	}
 
 	// Enumerate memberships. Filter:

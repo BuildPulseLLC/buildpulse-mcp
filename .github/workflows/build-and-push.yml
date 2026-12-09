@@ -28,8 +28,9 @@ concurrency:
   group: build-and-push-${{ github.ref_name == 'main' && 'production' || 'development' }}
   cancel-in-progress: false
 
+# Nothing by default. The two jobs that deploy ask for the OIDC token
+# themselves, and only they run in a deployment environment.
 permissions:
-  id-token: write
   contents: read
 
 env:
@@ -46,26 +47,58 @@ env:
   # empty, which leaves /.well-known/openai-apps-challenge unrouted.
   TF_VAR_openai_apps_challenge: ${{ vars.OPENAI_APPS_CHALLENGE }}
 
+# Third-party actions are pinned to a commit, with the release it is in the
+# comment; Dependabot (github-actions) moves both together.
+#
+# This repository is public and this workflow runs on pull_request. A pull
+# request from a fork must never build an image, enter a deployment
+# environment or apply Terraform with its own code, so every job below is
+# skipped unless the head branch lives in this repository. A skipped job
+# still reports to branch protection, so a fork PR is not left blocked; it
+# is built and deployed to dev when a maintainer pushes it to a branch here.
 jobs:
+  test:
+    # Unit tests on every push and same-repository pull request. No AWS, no
+    # environment, read-only token.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: bp-ubuntu-latest-arm64-2x
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test -race ./...
+
   build-and-push:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # arm64 runner: the ECS task runs on Fargate ARM64 (.infra/main.tf
     # runtime_platform), and docker build produces the builder's native
     # architecture. Change this and runtime_platform together.
     runs-on: bp-ubuntu-latest-arm64-2x
     environment: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+    permissions:
+      id-token: write # OIDC into the deploy role
+      contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
         with:
           role-to-assume: ${{ vars.GA_ROLE }}
           aws-region: ${{ vars.AWS_DEFAULT_REGION }}
 
       - name: Login to Amazon ECR
         id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
 
       - name: Build Docker image
         # cmd/mcp-remote/Dockerfile builds from the repo root so the
@@ -87,23 +120,30 @@ jobs:
           docker push ${{ steps.login-ecr.outputs.registry }}/${{ env.ENVIRONMENT }}-${{ env.NAME }}:latest
 
   deploy:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     needs: build-and-push
     environment: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+    permissions:
+      id-token: write # OIDC into the deploy role
+      contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6
         with:
           role-to-assume: ${{ vars.GA_ROLE }}
           aws-region: ${{ vars.AWS_DEFAULT_REGION }}
 
       - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v4
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
-          terraform_version: latest
+          # An exact release, not "latest": the version that applies to
+          # production is the one that was reviewed. Raise it deliberately;
+          # the state is written by this version, so never lower it.
+          terraform_version: 1.17.3
 
       - name: Terraform Init and Apply
         run: |

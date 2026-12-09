@@ -498,7 +498,7 @@ func TestCreatePreviewURL(t *testing.T) {
 	}
 
 	out = previewURLOut{}
-	decodeOut(t, callTool(t, cs, "create_preview_url", map[string]any{"sandbox_id": testSbxID, "port": 8080, "public": true, "ttl_minutes": 60}), &out)
+	decodeOut(t, callTool(t, cs, "create_preview_url", map[string]any{"sandbox_id": testSbxID, "port": 8080, "public": true, "confirm_public": true, "ttl_minutes": 60}), &out)
 	c = lastCall(calls)
 	body = jsonBody(t, c)
 	if c.path != "/api/v1/sandboxes/"+testSbxID+"/ports/8080/url" || body["public"] != true || body["ttlSeconds"] != float64(3600) {

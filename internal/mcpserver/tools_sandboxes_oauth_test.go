@@ -227,6 +227,8 @@ func TestSandboxAccountErrorsSayWhatAPersonDoes(t *testing.T) {
 	}{
 		{"no card", `{"error":"sandboxes are not available","reason":"card_required"}`, 403, "create_sandbox", nil,
 			[]string{"payment card", "owner or admin", "https://buildpulse.io", "nothing was charged"}},
+		{"card not charged yet", `{"error":"sandboxes are not available","reason":"card_not_proven"}`, 403, "create_sandbox", nil,
+			[]string{"has not completed its first charge", "owner or admin", "nothing was charged"}},
 		{"payment failed", `{"error":"sandboxes are not available","reason":"billing_hold"}`, 403, "create_sandbox", nil,
 			[]string{"payment did not go through", "on hold", "owner or admin"}},
 		{"not approved", `{"error":"sandboxes are not available","reason":"beta_approval_required"}`, 403, "create_sandbox", nil,

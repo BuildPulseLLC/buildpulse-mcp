@@ -178,6 +178,9 @@ func (e *SandboxError) Error() string {
 	case "card_required":
 		return "Sandboxes are billed to a payment card, and this organization has none on file. " +
 			"An owner or admin adds one in BuildPulse (https://buildpulse.io, the organization's Runners page); then try again. Nothing was started and nothing was charged."
+	case "card_not_proven":
+		return "This organization's payment card has not completed its first charge yet, so sandboxes are not on. " +
+			"It usually goes through within a minute of adding the card; if it does not, an owner or admin checks the card in BuildPulse (https://buildpulse.io). Nothing was started and nothing was charged."
 	case "billing_hold":
 		return "This organization's last BuildPulse payment did not go through, so new sandboxes are on hold. " +
 			"An owner or admin updates the payment card in BuildPulse (https://buildpulse.io); then try again. Nothing was started."

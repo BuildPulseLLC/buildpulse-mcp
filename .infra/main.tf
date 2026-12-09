@@ -119,6 +119,13 @@ resource "aws_ecs_task_definition" "definition" {
         # Wiring it here rather than hardcoding keeps turning it on to an
         # apply, not a code change and image build, during a submission.
         { name = "OPENAI_APPS_CHALLENGE", value = var.openai_apps_challenge },
+        # Which OAuth sessions (chat connectors) may be offered the agent
+        # sandbox tools on the consent screen. One switch per client surface,
+        # see cmd/mcp-remote/sandbox_grant.go and variables.tf. A bp_ API token
+        # is not affected by either; MCP_SANDBOX_TOOLS=off (not set here)
+        # would turn the tools off for everyone.
+        { name = "MCP_SANDBOX_TOOLS_OAUTH", value = var.sandbox_tools_oauth[var.environment] ? "true" : "false" },
+        { name = "MCP_SANDBOX_TOOLS_CHATGPT", value = var.sandbox_tools_chatgpt[var.environment] ? "true" : "false" },
         # DocumentDB — needed so cmd/mcp-remote/mongo.go can resolve
         # the Cognito user → memberships → org UUIDs on OAuth callback
         # and persist the resulting mcpSession. Without this, OAuth

@@ -31,11 +31,18 @@ import (
 // They are listed only for a token whose organization can use sandboxes:
 // NewWithOptions asks platform-api for a quote once per token (cached), and
 // lists the tools only on a 200. A tool that is not listed is not registered,
-// so calling it is refused as unknown. OAuth sessions are never asked unless
-// Options.SandboxToolsForOAuthSessions is set (the sandbox API takes bp_
-// tokens only today, so they would be refused anyway), Options.SandboxToolsOff
+// so calling it is refused as unknown. OAuth sessions (chat connectors) are
+// asked about only when Options.SandboxToolsForOAuthSessions is set, and
+// platform-api answers 200 only for a session that holds the sandbox grant:
+// its user chose "Allow sandboxes, charged to <organization>" on the hosted
+// server's consent screen (cmd/mcp-remote/sandbox_grant.go), which fixes the
+// organization every sandbox call acts on and charges. Options.SandboxToolsOff
 // turns the tools off for everyone, and nothing about sandboxes is in the
 // server instructions, so the surface stays dark for everyone else.
+//
+// The tools that start or restart billing say so in their title, which is
+// what a client shows when it asks the user to approve a call, and in the
+// first words of their description.
 //
 // A chat must not leave a machine billing: every sandbox created here gets a
 // lifetime (timeout_minutes, default 60) and a hard spend cap (max_cost_usd,
@@ -163,6 +170,31 @@ func (e *SandboxError) Error() string {
 			"(Organization Settings, API Tokens) and use it for this MCP server."
 	case e.Status == http.StatusNotFound && e.Msg == "not found":
 		return "Agent sandboxes are not available to this organization."
+	}
+	// What the platform says about the organization's account before it
+	// starts anything. Each one is something a person fixes in BuildPulse,
+	// not something to retry.
+	switch e.Reason {
+	case "card_required":
+		return "Sandboxes are billed to a payment card, and this organization has none on file. " +
+			"An owner or admin adds one in BuildPulse (https://buildpulse.io, the organization's Runners page); then try again. Nothing was started and nothing was charged."
+	case "card_not_proven":
+		return "This organization's payment card has not completed its first charge yet, so sandboxes are not on. " +
+			"It usually goes through within a minute of adding the card; if it does not, an owner or admin checks the card in BuildPulse (https://buildpulse.io). Nothing was started and nothing was charged."
+	case "billing_hold":
+		return "This organization's last BuildPulse payment did not go through, so new sandboxes are on hold. " +
+			"An owner or admin updates the payment card in BuildPulse (https://buildpulse.io); then try again. Nothing was started."
+	case "beta_approval_required":
+		return "This organization has not been given access to agent sandboxes yet. An owner or admin can request it on the organization's Sandboxes page in BuildPulse. Nothing was started."
+	case "runner_tenant_not_ready", "no_runner_tenant":
+		return "This organization has not finished setting up BuildPulse billing, which sandboxes use. " +
+			"An owner or admin opens the organization's Runners page in BuildPulse (https://buildpulse.io) and adds a payment card; then try again. Nothing was started."
+	case "session_organization_fixed":
+		return "This connection can use sandboxes only in the organization chosen when it was authorized. To use another organization, disconnect and connect BuildPulse again and choose it."
+	case "session_cannot_set_limits":
+		return "A chat connection cannot change the organization's monthly sandbox cap. An owner or admin sets it in BuildPulse."
+	case "session_max_cost_out_of_range":
+		return fmt.Sprintf("max_cost_usd must be %g to %g for a sandbox started from this connection.", sandboxMinMaxCostUSD, sandboxMaxMaxCostUSD)
 	}
 	msg := fmt.Sprintf("sandbox API %d: %s", e.Status, e.Msg)
 	if e.Reason != "" {
@@ -451,45 +483,64 @@ func toPreviewURLOut(p platformPreviewURL) previewURLOut {
 
 func boolp(v bool) *bool { return &v }
 
+// SandboxBillingMetaKey is the `_meta` key on the sandbox tools that change
+// what the organization is being billed for: "starts" (create_sandbox),
+// "restarts" (resume_sandbox) or "stops" (pause_sandbox, delete_sandbox).
+// MCP has no cost annotation, so a client that wants to treat spending calls
+// differently can read this; the same fact is in each tool's title and
+// description for every client that does not.
+const SandboxBillingMetaKey = "io.buildpulse/billing"
+
 func registerSandboxTools(s *mcp.Server, c *Client) {
 	add := func(name, title, desc string, readOnly, destructive, openWorld bool) *mcp.Tool {
 		return &mcp.Tool{Name: name, Title: title, Description: desc, Annotations: &mcp.ToolAnnotations{
 			Title: title, ReadOnlyHint: readOnly, DestructiveHint: boolp(destructive), OpenWorldHint: boolp(openWorld),
 		}}
 	}
-	mcp.AddTool(s, add("create_sandbox", "Create an agent sandbox",
-		"Create a BuildPulse agent sandbox: a private Linux microVM (2 vCPU, 4 GiB memory, 20 GiB disk) with the BuildPulse CI runner image (git, Node, Python, compilers), usually ready within seconds. "+
-			"Billed per second while running (cost_per_minute_usd in the answer). Every sandbox created here has a lifetime (timeout_minutes, default 60, at most 1440) and a hard spend cap (max_cost_usd, default 0.25, at most 25): it is paused before it would cost more. "+
+	// billed marks a tool that changes billing (SandboxBillingMetaKey).
+	billed := func(t *mcp.Tool, effect string) *mcp.Tool {
+		t.Meta = mcp.Meta{SandboxBillingMetaKey: effect}
+		return t
+	}
+	mcp.AddTool(s, billed(add("create_sandbox", "Create an agent sandbox (costs money)",
+		"Costs money: this rents a machine, billed per second to the organization's payment card for as long as it runs (the rate is cost_per_minute_usd in the answer). Create one when the user asked for code to be run or agreed to it, not to look something up. "+
+			"Creates a BuildPulse agent sandbox: a private Linux microVM (2 vCPU, 4 GiB memory, 20 GiB disk) with the BuildPulse CI runner image (git, Node, Python, compilers), usually ready within seconds. "+
+			"Every sandbox created here has a lifetime (timeout_minutes, default 60, at most 1440) and a hard spend cap (max_cost_usd, default 0.25, at most 25): it is paused before it would cost more. Raise either only when the user asks. "+
 			"Idle for 15 minutes it pauses itself. `region` picks where it runs (list_sandbox_regions; default the organization's default region). "+
 			"`snapshot_id` starts it from a snapshot instead of a fresh image, in the snapshot's region: with the files, installed packages and, for a snapshot taken with memory, the running processes. "+
-			"Delete it with delete_sandbox when the work is done. Returns the sandbox `id` for run_command, write_file and read_file.",
-		false, false, true), guarded(c, "create_sandbox", createSandbox(c)))
+			"Delete it with delete_sandbox when the work is done, so billing stops. Returns the sandbox `id` for run_command, write_file and read_file.",
+		false, false, true), "starts"), guarded(c, "create_sandbox", createSandbox(c)))
+	// run_command and write_file change or remove files inside the sandbox
+	// (a command can delete anything there, a write replaces a file), so they
+	// declare destructiveHint. The blast radius is the sandbox, which the
+	// descriptions say.
 	mcp.AddTool(s, add("run_command", "Run a command in a sandbox",
 		"Run a shell command in a sandbox with `bash -lc` and return its exit code, stdout and stderr (each capped at 128 KB). A non-zero exit code is a result, not an error. "+
 			"timeout_seconds (default 300, at most 600) kills the command. This call waits up to 120 seconds; a command still running comes back with state `running` and a `command_id` for get_command_result. "+
-			"The sandbox has internet access; it is the caller's own machine, not the user's computer.",
-		false, false, true), guarded(c, "run_command", runCommand(c)))
+			"The command can change or delete anything inside the sandbox and nothing outside it. The sandbox has internet access; it is a rented machine, not the user's computer.",
+		false, true, true), guarded(c, "run_command", runCommand(c)))
 	mcp.AddTool(s, add("get_command_result", "Get a sandbox command's result",
 		"Wait for (up to 120 seconds) and return a command that run_command answered as `running`: exit code, stdout and stderr once it is done.",
 		true, false, false), guarded(c, "get_command_result", getCommandResult(c)))
 	mcp.AddTool(s, add("write_file", "Write a file into a sandbox",
 		"Write a file at an absolute path in a sandbox (parent directories are created), replacing it if it exists. `content` is text, or base64 with encoding=base64 for binary data. Up to 10 MB.",
-		false, false, false), guarded(c, "write_file", writeFile(c)))
+		false, true, false), guarded(c, "write_file", writeFile(c)))
 	mcp.AddTool(s, add("read_file", "Read a file from a sandbox",
 		"Read a file at an absolute path in a sandbox. Text comes back as text; binary data as base64 (encoding=base64). At most 1 MB is returned (`truncated` says when there was more).",
 		true, false, false), guarded(c, "read_file", readFile(c)))
 	mcp.AddTool(s, add("list_sandboxes", "List agent sandboxes",
 		"List the organization's sandboxes that are not deleted, in every region: id, name, state, region, cost so far, spend cap and why a paused one was paused. Use it to find sandboxes to reuse or to clean up.",
 		true, false, false), guarded(c, "list_sandboxes", listSandboxes(c)))
-	mcp.AddTool(s, add("pause_sandbox", "Pause a sandbox",
+	mcp.AddTool(s, billed(add("pause_sandbox", "Pause a sandbox",
 		"Pause a sandbox: its memory and disk are kept and billing stops. Running processes continue from where they were on resume_sandbox.",
-		false, false, false), guarded(c, "pause_sandbox", pauseSandbox(c)))
-	mcp.AddTool(s, add("resume_sandbox", "Resume a paused sandbox",
-		"Resume a paused sandbox. A sandbox its spend cap paused (pause_reason cost_cap) needs a higher max_cost_usd (at most 25) to resume.",
-		false, false, false), guarded(c, "resume_sandbox", resumeSandbox(c)))
-	mcp.AddTool(s, add("delete_sandbox", "Delete a sandbox",
+		false, false, false), "stops"), guarded(c, "pause_sandbox", pauseSandbox(c)))
+	mcp.AddTool(s, billed(add("resume_sandbox", "Resume a paused sandbox (billing restarts)",
+		"Costs money: a resumed sandbox is billed per second again until it is paused or deleted. "+
+			"Resumes a paused sandbox. A sandbox its spend cap paused (pause_reason cost_cap) needs a higher max_cost_usd (at most 25) to resume: raise it only when the user agrees to spend more.",
+		false, false, false), "restarts"), guarded(c, "resume_sandbox", resumeSandbox(c)))
+	mcp.AddTool(s, billed(add("delete_sandbox", "Delete a sandbox",
 		"Delete a sandbox, its memory and its disk. Billing stops. This cannot be undone: files in the sandbox are gone. Snapshots taken from it are kept.",
-		false, true, false), guarded(c, "delete_sandbox", deleteSandbox(c)))
+		false, true, false), "stops"), guarded(c, "delete_sandbox", deleteSandbox(c)))
 	mcp.AddTool(s, add("list_sandbox_regions", "List sandbox regions",
 		"List the regions a sandbox can run in (`available` true) and which one is the organization's default, for the `region` argument of create_sandbox. Regions that are not available yet are listed too.",
 		true, false, false), guarded(c, "list_sandbox_regions", listSandboxRegions(c)))

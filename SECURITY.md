@@ -96,19 +96,52 @@ Seventeen tools (`create_sandbox`, `run_command`, `get_command_result`,
 BuildPulse agent sandboxes through the Platform API. They change state and
 cost money, so they are held to different rules from the read tools:
 
-- **Who is offered them.** Only a session whose token is a `bp_` API token
-  and for which the Platform API answers a sandbox quote: the organization
-  has sandboxes and the token carries the `sandbox:write` scope, which is
-  chosen when the token is created and is absent from every other token.
-  The answer is cached per token
+- **Who is offered them.** Only a session for which the Platform API answers
+  a sandbox quote: the organization has sandboxes and the credential carries
+  the `sandbox:write` scope. For a `bp_` API token the scope is chosen when
+  the token is created and is absent from every other token. For an OAuth
+  session it is the sandbox grant below. The answer is cached per token
   (5 minutes when offered, 1 minute when not). Any other answer, a timeout
   included, hides them. A tool that is not offered is not registered, so a
   call to it is refused as unknown. `internal/mcpserver/tools_sandboxes.go`.
-- **OAuth sessions never see them.** A chat connector's OAuth session gets
-  the read-only list and is not asked about. `MCP_SANDBOX_TOOLS_OAUTH=true`
-  would ask the Platform API on their behalf; it refuses them today.
+- **The sandbox grant for OAuth sessions.** A chat connector's session is
+  read-only unless its user chose otherwise on the consent screen
+  (`cmd/mcp-remote/sandbox_grant.go`):
+  - The choice appears only when the operator's switch for the client's
+    surface is on, and only to a user who is an owner or admin of an
+    organization, the roles that may create a `sandbox:write` token.
+  - The default is "No sandboxes. Read access only." The other options each
+    name one organization that will be charged. The page says that sandboxes
+    cost money and states the caps below.
+  - The client's requested scope is ignored: asking for `sandbox:write`
+    grants nothing without the choice. A posted choice the page did not
+    offer refuses the whole approval.
+  - The organization is fixed by the choice. Sandbox tools take no
+    organization argument, and the Platform API refuses a sandbox call that
+    names another organization, so a model cannot move a sandbox or its bill.
+  - The grant is decided again when the code is exchanged and at every
+    refresh (at most an hour apart): the switch must still be on and the
+    user still an owner or admin there. A failed lookup mints a read-only
+    session.
+  - A session cannot change the organization's monthly sandbox cap, and
+    cannot create or resume a sandbox without a spend cap. The Platform API
+    enforces both for every OAuth session, so a session token used outside
+    this server gets no more.
+- **One switch per client surface.** `MCP_SANDBOX_TOOLS_OAUTH=true` opens the
+  choice to general MCP clients; `MCP_SANDBOX_TOOLS_CHATGPT=true` opens it to
+  ChatGPT. The surface is the host the authorization code is delivered to
+  (`chatgpt.com`, `openai.com` and their subdomains are ChatGPT), never the
+  client's name: a client cannot receive a code on a host it does not
+  control. With the ChatGPT switch unset, a ChatGPT session's consent screen
+  and tool list are exactly the read-only ones.
 - **Operator switch.** `MCP_SANDBOX_TOOLS=off` (hosted) or
   `BUILDPULSE_SANDBOX_TOOLS=off` (stdio) removes them for everyone.
+- **Prompt injection can spend money, within the caps.** Text a model reads
+  (a test name, a file in a repository, command output) can ask it to create
+  sandboxes. What bounds that: each sandbox's spend cap and lifetime, the
+  organization's limit on sandboxes running at once, its monthly cap if one
+  is set, and the client's own approval prompt, which shows the tool title
+  ("Create an agent sandbox (costs money)").
 - **A chat cannot leave a machine billing.** Every sandbox created here has
   a lifetime (default 60 minutes, at most 24 hours) and a hard spend cap
   (default $0.25, at most $25), and the platform pauses an idle sandbox
@@ -127,8 +160,14 @@ cost money, so they are held to different rules from the read tools:
   a path or query, and requests go only to `/api` on the pinned Platform API.
 - **Annotations.** Tools that remove something (`delete_sandbox`,
   `delete_snapshot`, `revoke_preview_url`) declare `destructiveHint`, so
-  clients that confirm destructive calls will ask first. `run_command` and
-  `create_preview_url` declare `openWorldHint`.
+  clients that confirm destructive calls will ask first; so do `run_command`
+  and `write_file`, which can remove or replace files inside the sandbox.
+  `create_sandbox`, `run_command` and `create_preview_url` declare
+  `openWorldHint`. MCP has no cost annotation, so the two tools that start
+  or restart billing (`create_sandbox`, `resume_sandbox`) say so in their
+  title and in the first words of their description, and the tools that
+  change billing carry `_meta["io.buildpulse/billing"]` (`starts`,
+  `restarts`, `stops`).
 
 ## Rate limits, audit log, and revocation
 

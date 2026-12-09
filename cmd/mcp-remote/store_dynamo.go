@@ -51,6 +51,8 @@ type dynamoCodeItem struct {
 	OrganizationIDs   []string `dynamodbav:"organization_ids,omitempty"`
 	CognitoRefreshEnc string   `dynamodbav:"cognito_refresh_enc,omitempty"`
 	ExpiresUnix       int64    `dynamodbav:"expires_unix"`
+	Surface           string   `dynamodbav:"surface,omitempty"`
+	SandboxOrgID      string   `dynamodbav:"sandbox_org_id,omitempty"`
 }
 
 type dynamoPendingItem struct {
@@ -69,6 +71,9 @@ type dynamoPendingItem struct {
 	UserEmail         string   `dynamodbav:"user_email,omitempty"`
 	OrganizationIDs   []string `dynamodbav:"organization_ids,omitempty"`
 	CognitoRefreshEnc string   `dynamodbav:"cognito_refresh_enc,omitempty"`
+	// The sandbox grant's half of the consent stage (sandbox_grant.go).
+	Surface     string       `dynamodbav:"surface,omitempty"`
+	SandboxOrgs []sandboxOrg `dynamodbav:"sandbox_orgs,omitempty"`
 }
 
 type dynamoRefreshItem struct {
@@ -84,6 +89,8 @@ type dynamoRefreshItem struct {
 	OrganizationIDs   []string `dynamodbav:"organization_ids,omitempty"`
 	CognitoRefreshEnc string   `dynamodbav:"cognito_refresh_enc"`
 	ExpiresUnix       int64    `dynamodbav:"expires_unix"`
+	Surface           string   `dynamodbav:"surface,omitempty"`
+	SandboxOrgID      string   `dynamodbav:"sandbox_org_id,omitempty"`
 }
 
 type dynamoStore struct {
@@ -153,18 +160,7 @@ func (d *dynamoStore) GetClient(ctx context.Context, clientID string) (*register
 // --- authorization codes --------------------------------------------------
 
 func (d *dynamoStore) PutCode(ctx context.Context, c *authorizationCode) error {
-	item, err := attributevalue.MarshalMap(dynamoCodeItem{
-		Code:              c.Code,
-		ClientID:          c.ClientID,
-		RedirectURI:       c.RedirectURI,
-		CodeChallenge:     c.CodeChallenge,
-		Scope:             c.Scope,
-		UserSubject:       c.UserSubject,
-		UserEmail:         c.UserEmail,
-		OrganizationIDs:   c.OrganizationIDs,
-		CognitoRefreshEnc: c.CognitoRefreshEnc,
-		ExpiresUnix:       c.Expires.Unix(),
-	})
+	item, err := attributevalue.MarshalMap(codeToItem(c))
 	if err != nil {
 		return fmt.Errorf("marshal code: %w", err)
 	}
@@ -193,38 +189,13 @@ func (d *dynamoStore) PopCode(ctx context.Context, code string) (*authorizationC
 	if err := attributevalue.UnmarshalMap(out.Attributes, &raw); err != nil {
 		return nil, fmt.Errorf("unmarshal code: %w", err)
 	}
-	return &authorizationCode{
-		Code:              raw.Code,
-		ClientID:          raw.ClientID,
-		RedirectURI:       raw.RedirectURI,
-		CodeChallenge:     raw.CodeChallenge,
-		Scope:             raw.Scope,
-		UserSubject:       raw.UserSubject,
-		UserEmail:         raw.UserEmail,
-		OrganizationIDs:   raw.OrganizationIDs,
-		CognitoRefreshEnc: raw.CognitoRefreshEnc,
-		Expires:           unixToTime(raw.ExpiresUnix),
-	}, nil
+	return codeFromItem(raw), nil
 }
 
 // --- pending Cognito state ------------------------------------------------
 
 func (d *dynamoStore) PutPending(ctx context.Context, state string, p *pendingAuth) error {
-	item, err := attributevalue.MarshalMap(dynamoPendingItem{
-		State:         state,
-		ClientID:      p.ClientID,
-		RedirectURI:   p.RedirectURI,
-		CodeChallenge: p.CodeChallenge,
-		OriginalState: p.OriginalState,
-		Scope:         p.Scope,
-		ExpiresUnix:   p.Expires.Unix(),
-
-		ClientName:        p.ClientName,
-		UserSubject:       p.UserSubject,
-		UserEmail:         p.UserEmail,
-		OrganizationIDs:   p.OrganizationIDs,
-		CognitoRefreshEnc: p.CognitoRefreshEnc,
-	})
+	item, err := attributevalue.MarshalMap(pendingToItem(state, p))
 	if err != nil {
 		return fmt.Errorf("marshal pending: %w", err)
 	}
@@ -253,20 +224,7 @@ func (d *dynamoStore) PopPending(ctx context.Context, state string) (*pendingAut
 	if err := attributevalue.UnmarshalMap(out.Attributes, &raw); err != nil {
 		return nil, fmt.Errorf("unmarshal pending: %w", err)
 	}
-	return &pendingAuth{
-		ClientID:      raw.ClientID,
-		RedirectURI:   raw.RedirectURI,
-		CodeChallenge: raw.CodeChallenge,
-		OriginalState: raw.OriginalState,
-		Scope:         raw.Scope,
-		Expires:       unixToTime(raw.ExpiresUnix),
-
-		ClientName:        raw.ClientName,
-		UserSubject:       raw.UserSubject,
-		UserEmail:         raw.UserEmail,
-		OrganizationIDs:   raw.OrganizationIDs,
-		CognitoRefreshEnc: raw.CognitoRefreshEnc,
-	}, nil
+	return pendingFromItem(raw), nil
 }
 
 // --- refresh tokens -------------------------------------------------------
@@ -279,16 +237,7 @@ func (d *dynamoStore) PutRefresh(ctx context.Context, rt *refreshToken) error {
 		// can never be redeemed.
 		return errors.New("refresh table not configured")
 	}
-	item, err := attributevalue.MarshalMap(dynamoRefreshItem{
-		HashedToken:       rt.HashedToken,
-		ClientID:          rt.ClientID,
-		Scope:             rt.Scope,
-		UserSubject:       rt.UserSubject,
-		UserEmail:         rt.UserEmail,
-		OrganizationIDs:   rt.OrganizationIDs,
-		CognitoRefreshEnc: rt.CognitoRefreshEnc,
-		ExpiresUnix:       rt.Expires.Unix(),
-	})
+	item, err := attributevalue.MarshalMap(refreshToItem(rt))
 	if err != nil {
 		return fmt.Errorf("marshal refresh: %w", err)
 	}
@@ -320,6 +269,105 @@ func (d *dynamoStore) PopRefresh(ctx context.Context, hashedToken string) (*refr
 	if err := attributevalue.UnmarshalMap(out.Attributes, &raw); err != nil {
 		return nil, fmt.Errorf("unmarshal refresh: %w", err)
 	}
+	return refreshFromItem(raw), nil
+}
+
+// --- item conversions -----------------------------------------------------
+//
+// Each stored struct has one function to its item shape and one back, so a
+// test can prove every field survives the trip without a live table
+// (store_dynamo_test.go). A field added to a struct and not to these is
+// silently lost in production, where the store is DynamoDB.
+
+func codeToItem(c *authorizationCode) dynamoCodeItem {
+	return dynamoCodeItem{
+		Code:              c.Code,
+		ClientID:          c.ClientID,
+		RedirectURI:       c.RedirectURI,
+		CodeChallenge:     c.CodeChallenge,
+		Scope:             c.Scope,
+		UserSubject:       c.UserSubject,
+		UserEmail:         c.UserEmail,
+		OrganizationIDs:   c.OrganizationIDs,
+		CognitoRefreshEnc: c.CognitoRefreshEnc,
+		ExpiresUnix:       c.Expires.Unix(),
+		Surface:           c.Surface,
+		SandboxOrgID:      c.SandboxOrgID,
+	}
+}
+
+func codeFromItem(raw dynamoCodeItem) *authorizationCode {
+	return &authorizationCode{
+		Code:              raw.Code,
+		ClientID:          raw.ClientID,
+		RedirectURI:       raw.RedirectURI,
+		CodeChallenge:     raw.CodeChallenge,
+		Scope:             raw.Scope,
+		UserSubject:       raw.UserSubject,
+		UserEmail:         raw.UserEmail,
+		OrganizationIDs:   raw.OrganizationIDs,
+		CognitoRefreshEnc: raw.CognitoRefreshEnc,
+		Expires:           unixToTime(raw.ExpiresUnix),
+		Surface:           raw.Surface,
+		SandboxOrgID:      raw.SandboxOrgID,
+	}
+}
+
+func pendingToItem(state string, p *pendingAuth) dynamoPendingItem {
+	return dynamoPendingItem{
+		State:         state,
+		ClientID:      p.ClientID,
+		RedirectURI:   p.RedirectURI,
+		CodeChallenge: p.CodeChallenge,
+		OriginalState: p.OriginalState,
+		Scope:         p.Scope,
+		ExpiresUnix:   p.Expires.Unix(),
+
+		ClientName:        p.ClientName,
+		UserSubject:       p.UserSubject,
+		UserEmail:         p.UserEmail,
+		OrganizationIDs:   p.OrganizationIDs,
+		CognitoRefreshEnc: p.CognitoRefreshEnc,
+		Surface:           p.Surface,
+		SandboxOrgs:       p.SandboxOrgs,
+	}
+}
+
+func pendingFromItem(raw dynamoPendingItem) *pendingAuth {
+	return &pendingAuth{
+		ClientID:      raw.ClientID,
+		RedirectURI:   raw.RedirectURI,
+		CodeChallenge: raw.CodeChallenge,
+		OriginalState: raw.OriginalState,
+		Scope:         raw.Scope,
+		Expires:       unixToTime(raw.ExpiresUnix),
+
+		ClientName:        raw.ClientName,
+		UserSubject:       raw.UserSubject,
+		UserEmail:         raw.UserEmail,
+		OrganizationIDs:   raw.OrganizationIDs,
+		CognitoRefreshEnc: raw.CognitoRefreshEnc,
+		Surface:           raw.Surface,
+		SandboxOrgs:       raw.SandboxOrgs,
+	}
+}
+
+func refreshToItem(rt *refreshToken) dynamoRefreshItem {
+	return dynamoRefreshItem{
+		HashedToken:       rt.HashedToken,
+		ClientID:          rt.ClientID,
+		Scope:             rt.Scope,
+		UserSubject:       rt.UserSubject,
+		UserEmail:         rt.UserEmail,
+		OrganizationIDs:   rt.OrganizationIDs,
+		CognitoRefreshEnc: rt.CognitoRefreshEnc,
+		ExpiresUnix:       rt.Expires.Unix(),
+		Surface:           rt.Surface,
+		SandboxOrgID:      rt.SandboxOrgID,
+	}
+}
+
+func refreshFromItem(raw dynamoRefreshItem) *refreshToken {
 	return &refreshToken{
 		HashedToken:       raw.HashedToken,
 		ClientID:          raw.ClientID,
@@ -329,7 +377,9 @@ func (d *dynamoStore) PopRefresh(ctx context.Context, hashedToken string) (*refr
 		OrganizationIDs:   raw.OrganizationIDs,
 		CognitoRefreshEnc: raw.CognitoRefreshEnc,
 		Expires:           unixToTime(raw.ExpiresUnix),
-	}, nil
+		Surface:           raw.Surface,
+		SandboxOrgID:      raw.SandboxOrgID,
+	}
 }
 
 // --- helpers --------------------------------------------------------------

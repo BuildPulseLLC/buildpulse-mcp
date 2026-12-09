@@ -18,6 +18,21 @@ Registry entry carry the same number.
   (default $0.25). Every other session, including OAuth sessions, keeps the
   same twelve read-only tools. `MCP_SANDBOX_TOOLS=off` /
   `BUILDPULSE_SANDBOX_TOOLS=off` turns the sandbox tools off.
+- `run_in_job`, off by default: runs one shell command inside a CI job that
+  is running on BuildPulse runners and returns `exit_code`, `stdout`,
+  `stderr`, `truncated` and `timed_out` (each output stream capped at 24,000
+  characters; `timeout_seconds` 1 to 300, default 60). The command runs as
+  the signed-in person, so the tool is offered to OAuth sessions only, never
+  to an API token, and an organization owner or admin has to turn it on in
+  the organization settings first. Refusals come back as one sentence saying
+  what to do. Hosted server only, and only with `MCP_JOB_EXEC_TOOL=on`;
+  unset, every tool list is unchanged. Needs platform-api's
+  `POST /api/v1/runners/debug/exec`.
+- OAuth: new scope `buildpulse.jobs.exec`, advertised and granted only with
+  `MCP_JOB_EXEC_TOOL=on` and only when the client asks for it; the consent
+  screen then says "Run commands inside your running CI jobs, as you". The
+  scopes a session was approved with are stored on it as `scopes` and
+  carried through refresh. A refresh never adds a scope.
 
 ## mcp-v0.2.1 (2026-11-22)
 

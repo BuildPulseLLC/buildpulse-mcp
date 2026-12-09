@@ -51,9 +51,11 @@ a tool:
 
 The only write tools are the agent sandbox tools
 (`internal/mcpserver/tools_sandboxes.go`), which are offered only to
-organizations that have sandboxes. If you want to add another write
-tool, open an issue first: the threat model in `SECURITY.md` assumes a
-read-only surface for every other session.
+organizations that have sandboxes, and `run_in_job`
+(`internal/mcpserver/tools_job_exec.go`), which is off unless the
+operator of the hosted server turns it on. If you want to add another
+write tool, open an issue first: the threat model in `SECURITY.md`
+assumes a read-only surface for every other session.
 
 ## Pull requests
 

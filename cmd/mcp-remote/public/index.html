@@ -140,6 +140,7 @@
   <li><code>get_repo_flakiness</code> — current flakiness % for a repository (last 14 days).</li>
   <li><code>get_repo_coverage</code> — current code-coverage % from the latest report.</li>
 </ul>
+<p>Off by default: <code>run_in_job</code> runs a shell command inside a CI job that is running on BuildPulse runners, as the signed-in person, and returns its exit code and output. An organization owner has to turn it on in the organization settings first. It needs an OAuth sign-in (an API token cannot use it) and write access to the repository.</p>
 <p>Sessions with access to more than one organization pass <code>organization_id</code> on every repo-scoped call; the server never guesses which tenant you meant. Five guided prompts ship alongside: <code>estimate_runner_savings</code>, <code>triage_flaky_tests</code>, <code>ci_health_check</code>, <code>explain_test_failure</code>, <code>whats_red</code>.</p>
 
 <h2>Try asking</h2>

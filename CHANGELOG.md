@@ -6,6 +6,19 @@ Registry entry carry the same number.
 
 ## Unreleased (`main` since `mcp-v0.2.1`)
 
+- Agent sandbox tools, offered only to a `bp_` API token with the
+  `sandbox:write` scope in an organization that has BuildPulse agent
+  sandboxes: `create_sandbox` (with `region` and `snapshot_id`),
+  `run_command`, `get_command_result`, `write_file`, `read_file`,
+  `list_sandboxes`, `pause_sandbox`, `resume_sandbox`, `delete_sandbox`,
+  `list_sandbox_regions`, `create_snapshot` (with or without memory),
+  `list_snapshots`, `get_snapshot`, `delete_snapshot`, `create_preview_url`,
+  `list_preview_urls` and `revoke_preview_url`. Every sandbox created through
+  the MCP server has a lifetime (default 60 minutes) and a spend cap
+  (default $0.25). Every other session, including OAuth sessions, keeps the
+  same twelve read-only tools. `MCP_SANDBOX_TOOLS=off` /
+  `BUILDPULSE_SANDBOX_TOOLS=off` turns the sandbox tools off.
+
 ## mcp-v0.2.1 (2026-11-22)
 
 - `get_runner_usage` compares each job against its own CI provider's

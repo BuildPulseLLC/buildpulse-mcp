@@ -1,6 +1,10 @@
 package mcpserver
 
-import "github.com/modelcontextprotocol/go-sdk/mcp"
+import (
+	"context"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
 
 // ServerImplementation is the MCP `Implementation` block advertised to
 // clients on initialize. Same metadata regardless of transport so the
@@ -28,7 +32,23 @@ var ServerImplementation = &mcp.Implementation{
 // and then on get_runner_usage describing its GitHub list-price fields. The
 // comparison fields still come back in the tool response as numbers; the
 // descriptions here just do not make the comparison themselves.
-func New(client *Client) *mcp.Server {
+func New(client *Client) *mcp.Server { return NewWithOptions(client, Options{}) }
+
+// Options configure NewWithOptions. The zero value is what New uses.
+type Options struct {
+	// SandboxToolsOff never lists the agent sandbox tools, whatever the
+	// token: the operator's switch (hosted: MCP_SANDBOX_TOOLS=off, stdio:
+	// BUILDPULSE_SANDBOX_TOOLS=off).
+	SandboxToolsOff bool
+	// SandboxToolsForOAuthSessions also asks platform-api whether a session
+	// that is not a bp_ API token (an OAuth session from a chat connector)
+	// may use sandboxes. Off by default, so those sessions always get the
+	// read-only tool list. Hosted: MCP_SANDBOX_TOOLS_OAUTH=true.
+	SandboxToolsForOAuthSessions bool
+}
+
+// NewWithOptions is New with the switches in Options (tools_sandboxes.go).
+func NewWithOptions(client *Client, opts Options) *mcp.Server {
 	s := mcp.NewServer(ServerImplementation, &mcp.ServerOptions{
 		Instructions: "" +
 			"BuildPulse provides CI runners for GitHub Actions, CircleCI and Semaphore, with Test Intelligence built in: " +
@@ -51,6 +71,12 @@ func New(client *Client) *mcp.Server {
 
 	registerRunnerTools(s, client)
 	registerTools(s, client)
+	// Agent sandbox tools only for a token whose organization has sandboxes
+	// (tools_sandboxes.go); everyone else sees the same surface as before,
+	// and a call to a tool that is not listed is refused as unknown.
+	if client.SandboxesVisible(context.Background(), opts) {
+		registerSandboxTools(s, client)
+	}
 	registerPrompts(s)
 	registerResources(s, client)
 

@@ -15,6 +15,11 @@
 //	                   buildpulse.io. Either shape works:
 //	                   `bp_<64-hex>` (current) or `<40-hex>` (legacy).
 //	PLATFORM_API_URL   Optional. Default https://platform.buildpulse.io.
+//	BUILDPULSE_SANDBOX_TOOLS
+//	                   Optional. "off" never offers the agent sandbox
+//	                   tools. Unset, they are offered only when the
+//	                   token's organization has sandboxes and the token
+//	                   carries the sandbox:write scope.
 package main
 
 import (
@@ -40,7 +45,9 @@ func main() {
 	}
 
 	client := mcpserver.NewClient(os.Getenv("PLATFORM_API_URL"), token)
-	server := mcpserver.New(client)
+	server := mcpserver.NewWithOptions(client, mcpserver.Options{
+		SandboxToolsOff: strings.EqualFold(strings.TrimSpace(os.Getenv("BUILDPULSE_SANDBOX_TOOLS")), "off"),
+	})
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()

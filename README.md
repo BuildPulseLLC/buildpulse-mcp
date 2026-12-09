@@ -241,6 +241,34 @@ Every output that names a test or repo includes a `web_url` deep-link
 back to the BuildPulse web app — the same polish Sentry / Atlassian
 use in their MCP responses.
 
+### Agent sandbox tools
+
+These tools are offered only to a `bp_` API token that carries the
+`sandbox:write` scope, in an organization that has BuildPulse agent
+sandboxes. Every other session, including every OAuth session, gets the
+twelve read-only tools above and nothing else. A sandbox is a private Linux
+microVM (2 vCPU, 4 GiB memory, 20 GiB disk) from the BuildPulse CI runner
+image, billed per second at $0.0014 per vCPU-minute ($0.0028 a minute).
+A paused sandbox is not billed.
+
+Every sandbox the MCP server creates has a lifetime (default 60 minutes, at
+most 24 hours) and a hard spend cap (default $0.25, $0.01 to $25), and
+pauses itself after 15 idle minutes.
+
+| Tool | Purpose |
+|------|---------|
+| `create_sandbox` | Create a sandbox. Optional `name`, `timeout_minutes`, `max_cost_usd`, `region` (see `list_sandbox_regions`) and `snapshot_id` (start from a snapshot, in the snapshot's region). |
+| `run_command` | Run a shell command and get its exit code, stdout and stderr. A command longer than 2 minutes comes back `running` with a `command_id`. |
+| `get_command_result` | Wait for a running command and return its result. |
+| `write_file`, `read_file` | Move a file in or out of a sandbox (text, or base64 for binary data). |
+| `list_sandboxes` | The organization's sandboxes in every region, with state, cost so far, spend cap and why a paused one was paused. |
+| `pause_sandbox`, `resume_sandbox`, `delete_sandbox` | Pause keeps memory and disk and stops billing; a sandbox its cap paused resumes with a higher `max_cost_usd`. Delete removes it for good. |
+| `list_sandbox_regions` | The regions a sandbox can run in and the organization's default. |
+| `create_snapshot` | Snapshot a ready or paused sandbox. `memory` true (default) keeps disk and memory, so processes resume; `memory` false keeps the disk only and sandboxes boot fresh from it. Optional `name` and `ttl_hours`. |
+| `list_snapshots`, `get_snapshot`, `delete_snapshot` | List snapshots with the organization's limits, read one (waits while it is still being written), delete one. |
+| `create_preview_url` | An HTTPS URL to a port inside a sandbox, for HTTP and WebSocket. Signed by default; `public` true opens the port to anyone who has the URL. Optional `ttl_minutes`. |
+| `list_preview_urls`, `revoke_preview_url` | The live URLs of a sandbox, and revoking one or every URL on a port. |
+
 ## Prompts
 
 The server also ships five guided prompts (slash-pickable in clients
@@ -281,6 +309,9 @@ state into context without a tool call:
 |---|---|---|
 | `BUILDPULSE_TOKEN` | stdio only (hosted uses SSO) | — |
 | `PLATFORM_API_URL` | no | `https://platform.buildpulse.io` |
+| `BUILDPULSE_SANDBOX_TOOLS` | no | unset. `off` never offers the [agent sandbox tools](#agent-sandbox-tools) (stdio). |
+| `MCP_SANDBOX_TOOLS` | no | unset. `off` never offers the agent sandbox tools (hosted server). |
+| `MCP_SANDBOX_TOOLS_OAUTH` | no | unset. `true` also asks the Platform API whether an OAuth session may use sandboxes (hosted server). The sandbox API accepts `bp_` tokens only today, so this changes nothing until it accepts OAuth sessions. |
 
 The **hosted** server (`mcp-remote`) will refuse to start unless
 `PLATFORM_API_URL` is production or development Platform API. Local stdio

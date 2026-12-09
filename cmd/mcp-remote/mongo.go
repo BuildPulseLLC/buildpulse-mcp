@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -98,19 +99,9 @@ func resolveUserOrgs(ctx context.Context, cognitoSub, cognitoEmail string) ([]st
 	// it for the session mapping, but the existence check protects
 	// against minting sessions for users who haven't run through
 	// pre-sign-up yet.
-	var user struct {
-		ID string `bson:"id"`
-	}
-	err := db.Collection("users").FindOne(ctx, bson.M{"id": cognitoSub}).Decode(&user)
+	userID, err := findUserID(ctx, db, cognitoSub, cognitoEmail)
 	if err != nil {
-		// Fall back to email lookup for users whose `id` field hasn't
-		// been migrated from the legacy `google_XXX` Cognito username
-		// to the modern `sub` UUID (per cognito-lambdas
-		// MigrateMembershipUserId in pre-token-generation).
-		err = db.Collection("users").FindOne(ctx, bson.M{"email": cognitoEmail}).Decode(&user)
-		if err != nil {
-			return nil, fmt.Errorf("no user record for sub=%s or email=%s: %w", cognitoSub, cognitoEmail, err)
-		}
+		return nil, err
 	}
 
 	// Enumerate memberships. Filter:
@@ -118,7 +109,7 @@ func resolveUserOrgs(ctx context.Context, cognitoSub, cognitoEmail string) ([]st
 	//   - status == "active"
 	//   - sandbox is not true
 	cursor, err := db.Collection("memberships").Find(ctx, bson.M{
-		"userId": user.ID,
+		"userId": userID,
 		"status": "active",
 		"sandbox": bson.M{
 			"$ne": true,
@@ -144,12 +135,107 @@ func resolveUserOrgs(ctx context.Context, cognitoSub, cognitoEmail string) ([]st
 	return orgIDs, nil
 }
 
+// findUserID returns users.id for the Cognito user: by `id` (which the
+// cognito-lambdas pre-sign-up trigger sets to the Cognito sub), else by
+// email for users whose `id` has not been migrated from the legacy
+// `google_XXX` Cognito username to the modern `sub` UUID (per
+// cognito-lambdas MigrateMembershipUserId in pre-token-generation).
+func findUserID(ctx context.Context, db *mongo.Database, cognitoSub, cognitoEmail string) (string, error) {
+	var user struct {
+		ID string `bson:"id"`
+	}
+	err := db.Collection("users").FindOne(ctx, bson.M{"id": cognitoSub}).Decode(&user)
+	if err != nil {
+		err = db.Collection("users").FindOne(ctx, bson.M{"email": cognitoEmail}).Decode(&user)
+		if err != nil {
+			return "", fmt.Errorf("no user record for sub=%s or email=%s: %w", cognitoSub, cognitoEmail, err)
+		}
+	}
+	return user.ID, nil
+}
+
+// sandboxGrantRoles are the membership roles that may authorize sandbox
+// spending for an organization: the roles that may create an API token with
+// the sandbox:write scope in the app.
+var sandboxGrantRoles = []string{"owner", "admin"}
+
+// resolveSandboxOrgs returns the organizations the Cognito user may charge
+// sandboxes to: an active, non-sandbox membership with the owner or admin
+// role, with the organization's name for the consent screen. Sorted by name
+// so the screen is stable.
+func resolveSandboxOrgs(ctx context.Context, cognitoSub, cognitoEmail string) ([]sandboxOrg, error) {
+	db := dbDatabase()
+	if db == nil {
+		return nil, errors.New("DocumentDB not configured")
+	}
+	userID, err := findUserID(ctx, db, cognitoSub, cognitoEmail)
+	if err != nil {
+		return nil, err
+	}
+	cursor, err := db.Collection("memberships").Find(ctx, bson.M{
+		"userId":  userID,
+		"status":  "active",
+		"role":    bson.M{"$in": sandboxGrantRoles},
+		"sandbox": bson.M{"$ne": true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("memberships query: %w", err)
+	}
+	defer cursor.Close(ctx)
+	ids := make([]string, 0, 4)
+	for cursor.Next(ctx) {
+		var m struct {
+			OrganizationID string `bson:"organizationId"`
+		}
+		if err := cursor.Decode(&m); err != nil {
+			continue
+		}
+		if m.OrganizationID != "" {
+			ids = append(ids, m.OrganizationID)
+		}
+	}
+	if len(ids) == 0 {
+		return []sandboxOrg{}, nil
+	}
+	orgCursor, err := db.Collection("organizations").Find(ctx, bson.M{"id": bson.M{"$in": ids}},
+		options.Find().SetProjection(bson.M{"_id": 0, "id": 1, "name": 1}))
+	if err != nil {
+		return nil, fmt.Errorf("organizations query: %w", err)
+	}
+	defer orgCursor.Close(ctx)
+	out := make([]sandboxOrg, 0, len(ids))
+	for orgCursor.Next(ctx) {
+		var o struct {
+			ID   string `bson:"id"`
+			Name string `bson:"name"`
+		}
+		if err := orgCursor.Decode(&o); err != nil || o.ID == "" {
+			continue
+		}
+		if o.Name == "" {
+			o.Name = o.ID
+		}
+		out = append(out, sandboxOrg{ID: o.ID, Name: o.Name})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
 // persistMCPSession writes a session record that platform-api's
 // auth middleware will accept. The token is hashed before storage
 // (same scheme as apiTokens: base64(sha256(token))) — the plaintext
-// never lives at rest. Returns the plaintext token for the caller
-// to hand back to the OAuth client.
-func persistMCPSession(ctx context.Context, plaintextToken, cognitoSub, cognitoEmail string, orgIDs []string, ttl time.Duration) error {
+// never lives at rest.
+//
+// A session with the sandbox grant also carries `scopes` and
+// `sandboxOrganizationId` (sessionDocument); the Platform API admits it on
+// the sandbox routes only with both. Every other session has neither field
+// and stays read-only there.
+func persistMCPSession(ctx context.Context, plaintextToken string, sess mcpSession, ttl time.Duration) error {
 	db := dbDatabase()
 	if db == nil {
 		return errors.New("DocumentDB not configured")
@@ -158,19 +244,36 @@ func persistMCPSession(ctx context.Context, plaintextToken, cognitoSub, cognitoE
 	sum := sha256.Sum256([]byte(plaintextToken))
 	hashed := base64.StdEncoding.EncodeToString(sum[:])
 
-	now := time.Now()
-	_, err := db.Collection("mcpSessions").InsertOne(ctx, bson.M{
-		"hashedToken":     hashed,
-		"organizationIds": orgIDs,
-		"cognitoSub":      cognitoSub,
-		"cognitoEmail":    cognitoEmail,
-		"createdAt":       now,
-		"expiresAt":       now.Add(ttl),
-	})
-	if err != nil {
+	if _, err := db.Collection("mcpSessions").InsertOne(ctx, sessionDocument(hashed, sess, time.Now(), ttl)); err != nil {
 		return fmt.Errorf("insert mcpSession: %w", err)
 	}
 	return nil
+}
+
+// sessionDocument is the mcpSessions row for one access token. The sandbox
+// fields are written only for a session that holds the grant, and only when
+// the organization charged is one of the session's own organizations: a
+// grant for an organization the user is not a member of is never stored.
+func sessionDocument(hashedToken string, sess mcpSession, now time.Time, ttl time.Duration) bson.M {
+	doc := bson.M{
+		"hashedToken":     hashedToken,
+		"organizationIds": sess.OrganizationIDs,
+		"cognitoSub":      sess.UserSubject,
+		"cognitoEmail":    sess.UserEmail,
+		"createdAt":       now,
+		"expiresAt":       now.Add(ttl),
+	}
+	if sess.ClientID != "" {
+		doc["clientId"] = sess.ClientID
+	}
+	if sess.Surface != "" {
+		doc["clientSurface"] = sess.Surface
+	}
+	if sess.SandboxOrgID != "" && contains(sess.OrganizationIDs, sess.SandboxOrgID) {
+		doc["scopes"] = []string{sandboxScope}
+		doc["sandboxOrganizationId"] = sess.SandboxOrgID
+	}
+	return doc
 }
 
 // deleteMCPSession removes the DocumentDB row for this access token so

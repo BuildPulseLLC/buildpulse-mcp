@@ -243,10 +243,20 @@ use in their MCP responses.
 
 ### Agent sandbox tools
 
-These tools are offered only to a `bp_` API token that carries the
-`sandbox:write` scope, in an organization that has BuildPulse agent
-sandboxes. Every other session, including every OAuth session, gets the
-twelve read-only tools above and nothing else. A sandbox is a private Linux
+These tools cost money, so they are offered only to a session that was
+given them on purpose, in an organization that has BuildPulse agent
+sandboxes:
+
+- a `bp_` API token that carries the `sandbox:write` scope, or
+- an OAuth session (a chat connector on the hosted server) whose user chose
+  "Allow sandboxes, charged to <organization>" on the consent screen. The
+  choice is shown only to an owner or admin of an organization, the default
+  is read access only, and the session can use sandboxes in the chosen
+  organization and no other. To change the organization, or to take the
+  access away, disconnect BuildPulse in the client and connect it again.
+
+Every other session gets the twelve read-only tools above and nothing else.
+A sandbox is a private Linux
 microVM (2 vCPU, 4 GiB memory, 20 GiB disk) from the BuildPulse CI runner
 image, billed per second at $0.0014 per vCPU-minute ($0.0028 a minute).
 A paused sandbox is not billed.
@@ -311,7 +321,8 @@ state into context without a tool call:
 | `PLATFORM_API_URL` | no | `https://platform.buildpulse.io` |
 | `BUILDPULSE_SANDBOX_TOOLS` | no | unset. `off` never offers the [agent sandbox tools](#agent-sandbox-tools) (stdio). |
 | `MCP_SANDBOX_TOOLS` | no | unset. `off` never offers the agent sandbox tools (hosted server). |
-| `MCP_SANDBOX_TOOLS_OAUTH` | no | unset. `true` also asks the Platform API whether an OAuth session may use sandboxes (hosted server). The sandbox API accepts `bp_` tokens only today, so this changes nothing until it accepts OAuth sessions. |
+| `MCP_SANDBOX_TOOLS_OAUTH` | no | unset. `true` offers the sandbox choice on the consent screen to OAuth sessions from general MCP clients (hosted server). |
+| `MCP_SANDBOX_TOOLS_CHATGPT` | no | unset. `true` offers the same choice to OAuth sessions from ChatGPT (hosted server). Unset, ChatGPT sessions keep the twelve read-only tools whatever the switch above says. |
 
 The **hosted** server (`mcp-remote`) will refuse to start unless
 `PLATFORM_API_URL` is production or development Platform API. Local stdio

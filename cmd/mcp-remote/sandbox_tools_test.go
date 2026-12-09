@@ -12,25 +12,23 @@ import (
 	"github.com/BuildPulseLLC/buildpulse-mcp/internal/mcpserver"
 )
 
-func TestSandboxToolOptionsFromEnv(t *testing.T) {
+// The tool-list options follow the switches: the off switch hides the tools
+// from everyone, and an OAuth session is asked about only when at least one
+// OAuth surface is open.
+func TestSandboxToolOptionsFromPolicy(t *testing.T) {
 	cases := []struct {
-		env  map[string]string
+		p    sandboxPolicy
 		want mcpserver.Options
 	}{
-		{nil, mcpserver.Options{}},
-		{map[string]string{"MCP_SANDBOX_TOOLS": "off"}, mcpserver.Options{SandboxToolsOff: true}},
-		{map[string]string{"MCP_SANDBOX_TOOLS": " OFF "}, mcpserver.Options{SandboxToolsOff: true}},
-		// Only "off" turns them off: a typo must not read as a switch.
-		{map[string]string{"MCP_SANDBOX_TOOLS": "false"}, mcpserver.Options{}},
-		{map[string]string{"MCP_SANDBOX_TOOLS_OAUTH": "true"}, mcpserver.Options{SandboxToolsForOAuthSessions: true}},
-		// Only "true" opens OAuth sessions.
-		{map[string]string{"MCP_SANDBOX_TOOLS_OAUTH": "1"}, mcpserver.Options{}},
-		{map[string]string{"MCP_SANDBOX_TOOLS_OAUTH": "on"}, mcpserver.Options{}},
+		{sandboxPolicy{}, mcpserver.Options{}},
+		{sandboxPolicy{Off: true}, mcpserver.Options{SandboxToolsOff: true}},
+		{sandboxPolicy{OAuth: true}, mcpserver.Options{SandboxToolsForOAuthSessions: true}},
+		{sandboxPolicy{ChatGPT: true}, mcpserver.Options{SandboxToolsForOAuthSessions: true}},
+		{sandboxPolicy{Off: true, OAuth: true, ChatGPT: true}, mcpserver.Options{SandboxToolsOff: true}},
 	}
 	for _, tc := range cases {
-		got := sandboxToolOptions(func(k string) string { return tc.env[k] })
-		if got != tc.want {
-			t.Errorf("%v: got %+v, want %+v", tc.env, got, tc.want)
+		if got := sandboxToolOptions(tc.p); got != tc.want {
+			t.Errorf("%+v: got %+v, want %+v", tc.p, got, tc.want)
 		}
 	}
 }
@@ -144,5 +142,58 @@ func TestWiredSandboxToolGate(t *testing.T) {
 
 	if has(listedTools(t, handler(mcpserver.Options{SandboxToolsOff: true}), allowed)) {
 		t.Error("MCP_SANDBOX_TOOLS=off still offers the tools")
+	}
+}
+
+// With an OAuth surface open, the wired route asks the Platform API about an
+// OAuth session and lists the sandbox tools only for the session it accepts:
+// the one whose user made the sandbox choice on the consent screen. A session
+// without the grant (every ChatGPT session while its switch is off, and every
+// session whose user kept the default) is refused there and keeps the
+// read-only list.
+func TestWiredSandboxToolGateForOAuthSessions(t *testing.T) {
+	const granted = "4444444444444444444444444444444444444444"
+	const readOnly = "5555555555555555555555555555555555555555"
+	var probes atomic.Int64
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/sandboxes/quote" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		probes.Add(1)
+		if r.Header.Get("Authorization") == "Bearer "+granted {
+			_, _ = w.Write([]byte(`{"size":"x64-2x","costPerMinuteUsd":0.0028}`))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer platform.Close()
+	handler := func(p sandboxPolicy) http.Handler {
+		return newHandler(serverDeps{platformURL: platform.URL, hostname: "test-task",
+			oauth: newOAuthServer(newMemoryStore(), plaintextCrypter{}), tools: sandboxToolOptions(p)})
+	}
+
+	open := handler(sandboxPolicy{OAuth: true})
+	with := listedTools(t, open, granted)
+	without := listedTools(t, open, readOnly)
+	if !with["create_sandbox"] || !with["run_command"] || !with["delete_sandbox"] {
+		t.Error("a session with the sandbox grant is not offered the tools")
+	}
+	if without["create_sandbox"] || len(without) >= len(with) {
+		t.Errorf("a session without the grant is offered sandbox tools (%d vs %d tools)", len(without), len(with))
+	}
+	if !without["find_flaky_tests"] || !without["get_runner_status"] {
+		t.Error("the read-only tools are missing")
+	}
+
+	// No OAuth surface open, or the off switch: no session is even asked about.
+	before := probes.Load()
+	for name, p := range map[string]sandboxPolicy{"no switch": {}, "off switch": {Off: true, OAuth: true, ChatGPT: true}} {
+		if tools := listedTools(t, handler(p), granted); tools["create_sandbox"] || len(tools) != len(without) {
+			t.Errorf("%s: an OAuth session got %d tools, want the read-only %d", name, len(tools), len(without))
+		}
+	}
+	if probes.Load() != before {
+		t.Error("an OAuth session was asked about while no OAuth surface was open")
 	}
 }

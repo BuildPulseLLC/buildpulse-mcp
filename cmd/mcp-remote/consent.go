@@ -73,6 +73,12 @@ var consentPage = template.Must(template.New("consent").Parse(`<!DOCTYPE html>
   dd:last-of-type { margin-bottom:0; }
   ul { margin:0 0 24px; padding-left:20px; font-size:14px; color:#2d3341; }
   li { margin-bottom:4px; }
+  fieldset { margin:0 0 24px; padding:14px 16px 12px; border:1px solid #d3d7de; border-radius:8px; font-size:13px; }
+  legend { padding:0 6px; font-weight:600; font-size:13px; }
+  fieldset p { margin:0 0 12px; color:#2d3341; }
+  fieldset label { display:block; margin:0 0 8px; font-size:14px; cursor:pointer; }
+  fieldset input { margin:0 8px 0 0; }
+  fieldset .fine { margin:10px 0 0; color:#5b6270; font-size:12px; }
   .row { display:flex; gap:12px; }
   button { flex:1; padding:11px 16px; font-size:14px; font-weight:600; border-radius:8px;
            cursor:pointer; font-family:inherit; border:1px solid transparent; }
@@ -86,6 +92,9 @@ var consentPage = template.Must(template.New("consent").Parse(`<!DOCTYPE html>
     .sub, dt { color:#9aa2b1; }
     dl { background:#1f232b; }
     ul { color:#c9cede; }
+    fieldset { border-color:#3a404d; }
+    fieldset p { color:#c9cede; }
+    fieldset .fine { color:#9aa2b1; }
     .warn { background:#2a2312; border-color:#5c4a12; color:#e8cf8a; }
     .note { background:#141c28; border-color:#27384f; color:#9db6d8; }
     .deny { background:#1f232b; border-color:#3a404d; color:#e6e8ec; }
@@ -120,10 +129,28 @@ var consentPage = template.Must(template.New("consent").Parse(`<!DOCTYPE html>
       <li>Read test results, flaky tests, failures and coverage</li>
     </ul>
 
-    <form method="POST" action="/oauth/consent" class="row">
+    <form method="POST" action="/oauth/consent">
       <input type="hidden" name="consent_key" value="{{.ConsentKey}}">
-      <button type="submit" name="action" value="deny" class="deny">Cancel</button>
-      <button type="submit" name="action" value="approve" class="allow">Allow access</button>
+      {{if .SandboxOrgs}}
+      <fieldset>
+        <legend>Sandboxes: optional, costs money</legend>
+        <p><strong>{{.ClientName}}</strong> can also create BuildPulse sandboxes: Linux machines it rents to run code.
+          A running sandbox is billed per second to the organization's payment card.
+          Each sandbox this application starts is paused once it has cost ${{.DefaultCapUSD}}, unless a higher limit is asked for
+          (never more than ${{.MaxCapUSD}} for one sandbox), and is deleted after {{.DefaultLifetime}} unless another lifetime is asked for.
+          It can run more than one sandbox at a time.</p>
+        <label><input type="radio" name="sandbox_org" value="" checked>No sandboxes. Read access only.</label>
+        {{range .SandboxOrgs}}
+        <label><input type="radio" name="sandbox_org" value="{{.ID}}">Allow sandboxes, charged to <strong>{{.Name}}</strong></label>
+        {{end}}
+        <p class="fine">Listed: the organizations where you are an owner or admin. Rates are on buildpulse.io/pricing.
+          Disconnect the application to take this access away.</p>
+      </fieldset>
+      {{end}}
+      <div class="row">
+        <button type="submit" name="action" value="deny" class="deny">Cancel</button>
+        <button type="submit" name="action" value="approve" class="allow">Allow access</button>
+      </div>
     </form>
   </div>
 </body>
@@ -181,6 +208,16 @@ type consentView struct {
 	// destination was recognised as. See classifyDestination.
 	Recognised bool
 	DestLabel  string
+
+	// SandboxOrgs, when non-empty, adds the sandbox choice: read access
+	// only (the default), or sandboxes charged to one of these
+	// organizations. Empty renders the page exactly as it was before the
+	// sandbox grant existed. See sandbox_grant.go.
+	SandboxOrgs []sandboxOrg
+	// The caps the sandbox paragraph states; renderConsent fills them.
+	DefaultCapUSD   string
+	MaxCapUSD       string
+	DefaultLifetime string
 }
 
 // consentCSP builds the consent page's policy.
@@ -239,6 +276,7 @@ func renderConsent(w http.ResponseWriter, v consentView) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", consentCSP(v.RedirectURI))
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	v.DefaultCapUSD, v.MaxCapUSD, v.DefaultLifetime = consentDefaultCapUSD, consentMaxCapUSD, consentDefaultLifetime
 	if err := consentPage.Execute(w, v); err != nil {
 		log.Printf("consent: render failed: %v", err)
 	}
@@ -333,6 +371,23 @@ func (s *oauthServer) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The sandbox choice. Empty (the default radio, or a page that showed no
+	// choice) is read access only. Anything else must be an organization
+	// this very screen offered, on a surface the operator still has open: a
+	// value the page never showed refuses the whole approval, so a tampered
+	// form can neither add spending nor move it to another organization.
+	sandboxOrgID := ""
+	if choice := r.PostFormValue("sandbox_org"); choice != "" {
+		org, offered := sandboxOrgByID(pending.SandboxOrgs, choice)
+		if !offered || !s.sandbox.offered(pending.Surface) {
+			log.Printf("consent: refused sandbox choice not on the screen sub=%s client=%s", pending.UserSubject, pending.ClientID)
+			renderConsentError(w, "That choice is not available",
+				"The sandbox option you sent was not offered for this connection. Start the connection again from the application.")
+			return
+		}
+		sandboxOrgID = org.ID
+	}
+
 	code := randomHex(32)
 	if err := s.store.PutCode(r.Context(), &authorizationCode{
 		Code:              code,
@@ -345,12 +400,14 @@ func (s *oauthServer) consent(w http.ResponseWriter, r *http.Request) {
 		OrganizationIDs:   pending.OrganizationIDs,
 		CognitoRefreshEnc: pending.CognitoRefreshEnc,
 		Expires:           time.Now().Add(authCodeTTL),
+		Surface:           pending.Surface,
+		SandboxOrgID:      sandboxOrgID,
 	}); err != nil {
 		oauthError(w, http.StatusInternalServerError, "server_error", "failed to persist authorization code")
 		return
 	}
 
-	log.Printf("consent: approved sub=%s client=%s (%s)", pending.UserSubject, pending.ClientID, pending.ClientName)
+	log.Printf("consent: approved sub=%s client=%s (%s) surface=%s sandbox_org=%q", pending.UserSubject, pending.ClientID, pending.ClientName, pending.Surface, sandboxOrgID)
 	handOffToClient(w, r, appendQuery(pending.RedirectURI, url.Values{
 		"code":  {code},
 		"state": {pending.OriginalState},

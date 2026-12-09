@@ -61,6 +61,7 @@ package main
 //      OAuth store. Public clients (token_endpoint_auth_method=none).
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -142,6 +143,17 @@ type oauthServer struct {
 	// registerLimiter bounds unauthenticated writes to the (durable,
 	// un-TTL'd) clients table. See register_guard.go.
 	registerLimiter *rateLimiter
+
+	// sandbox is the operator's switches for the sandbox grant
+	// (sandbox_grant.go). The zero value offers it to nobody.
+	sandbox sandboxPolicy
+
+	// The DocumentDB reads and the session write, as fields so tests can
+	// drive the flow without a database. Defaults are the functions in
+	// mongo.go.
+	userOrgs       func(ctx context.Context, sub, email string) ([]string, error)
+	sandboxOrgsFor func(ctx context.Context, sub, email string) ([]sandboxOrg, error)
+	persistSession func(ctx context.Context, token string, sess mcpSession, ttl time.Duration) error
 }
 
 func newOAuthServer(store Store, cr crypter) *oauthServer {
@@ -160,6 +172,9 @@ func newOAuthServer(store Store, cr crypter) *oauthServer {
 		crypter:         cr,
 		http:            &http.Client{Timeout: 10 * time.Second},
 		registerLimiter: newRateLimiter(registerRateLimit, registerRateWindow),
+		userOrgs:        resolveUserOrgs,
+		sandboxOrgsFor:  resolveSandboxOrgs,
+		persistSession:  persistMCPSession,
 	}
 }
 
@@ -218,6 +233,11 @@ type authorizationCode struct {
 	// refresh-token store. Plaintext never lands in any store.
 	CognitoRefreshEnc string
 	Expires           time.Time
+	// Surface is the client family (sandbox_grant.go clientSurface).
+	// SandboxOrgID is the organization the user chose to charge sandboxes
+	// to on the consent screen; empty means read access only.
+	Surface      string
+	SandboxOrgID string
 }
 
 // refreshToken is a persisted OAuth refresh token. It is OAuth-internal
@@ -239,6 +259,11 @@ type refreshToken struct {
 	OrganizationIDs   []string
 	CognitoRefreshEnc string // s.crypter-encrypted upstream Cognito refresh token
 	Expires           time.Time
+	// Surface and SandboxOrgID carry the user's consent-screen choice across
+	// rotations. Scope stays the scope without sandbox:write: whether the
+	// grant is in effect is decided again at every refresh (sandboxGrantFor).
+	Surface      string
+	SandboxOrgID string
 }
 
 // pendingAuth bridges the original /authorize request to the Cognito
@@ -262,6 +287,12 @@ type pendingAuth struct {
 	UserEmail         string
 	OrganizationIDs   []string
 	CognitoRefreshEnc string
+	// Surface is the client family; SandboxOrgs the organizations the user
+	// may charge sandboxes to (owner or admin), set only when the surface is
+	// offered the sandbox grant. Empty: the consent screen shows no sandbox
+	// choice at all.
+	Surface     string
+	SandboxOrgs []sandboxOrg
 }
 
 // register handles RFC 7591 dynamic client registration. We accept
@@ -429,12 +460,22 @@ func (s *oauthServer) callback(w http.ResponseWriter, r *http.Request) {
 	// mcpSession persisted at /token can scope subsequent tool calls.
 	// Logged either way so the downstream-tool-call 401 has a
 	// breadcrumb.
-	orgIDs, oerr := resolveUserOrgs(r.Context(), idClaims.Sub, idClaims.Email)
+	orgIDs, oerr := s.userOrgs(r.Context(), idClaims.Sub, idClaims.Email)
 	if oerr != nil {
 		log.Printf("resolveUserOrgs failed for sub=%s email=%s: %v", idClaims.Sub, idClaims.Email, oerr)
 		orgIDs = nil
 	} else {
 		log.Printf("resolveUserOrgs ok for sub=%s email=%s: %d orgs", idClaims.Sub, idClaims.Email, len(orgIDs))
+	}
+
+	// The sandbox grant is offered only on a surface the operator opened,
+	// and only for organizations this user may spend for (sandbox_grant.go).
+	// Any failure here leaves the consent screen exactly as it was: read
+	// access only.
+	pending.Surface = clientSurface(pending.RedirectURI)
+	pending.SandboxOrgs = nil
+	if s.sandbox.offered(pending.Surface) {
+		pending.SandboxOrgs = s.chargeableOrgs(r.Context(), idClaims.Sub, idClaims.Email, orgIDs)
 	}
 
 	// The user is authenticated, but nothing is authorized yet. Because
@@ -460,7 +501,8 @@ func (s *oauthServer) callback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	destLabel, recognised := classifyDestination(pending.RedirectURI)
-	log.Printf("callback: awaiting consent sub=%s client=%s (%s) recognised=%t", idClaims.Sub, pending.ClientID, clientName, recognised)
+	log.Printf("callback: awaiting consent sub=%s client=%s (%s) recognised=%t surface=%s sandbox_orgs=%d",
+		idClaims.Sub, pending.ClientID, clientName, recognised, pending.Surface, len(pending.SandboxOrgs))
 	renderConsent(w, consentView{
 		ClientName:  clientName,
 		RedirectURI: pending.RedirectURI,
@@ -468,7 +510,43 @@ func (s *oauthServer) callback(w http.ResponseWriter, r *http.Request) {
 		ConsentKey:  consentKey,
 		Recognised:  recognised,
 		DestLabel:   destLabel,
+		SandboxOrgs: pending.SandboxOrgs,
 	})
+}
+
+// chargeableOrgs is the organizations the user may charge sandboxes to:
+// owner or admin there, and one of the memberships the session will carry.
+// An error reads as none.
+func (s *oauthServer) chargeableOrgs(ctx context.Context, sub, email string, memberOf []string) []sandboxOrg {
+	orgs, err := s.sandboxOrgsFor(ctx, sub, email)
+	if err != nil {
+		log.Printf("resolveSandboxOrgs failed for sub=%s: %v (no sandbox choice offered)", sub, err)
+		return nil
+	}
+	out := make([]sandboxOrg, 0, len(orgs))
+	for _, o := range orgs {
+		if o.ID != "" && contains(memberOf, o.ID) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// sandboxGrantFor decides whether a session minted now holds the sandbox
+// grant for orgID: the user chose that organization on the consent screen
+// (orgID is non-empty), the operator's switch for the client's surface is
+// still on, and the user is still an owner or admin there. Checked at the
+// code exchange and again at every refresh, so a switch turned off or a role
+// taken away ends the grant within one access-token lifetime. It fails
+// closed: a lookup error mints a read-only session.
+func (s *oauthServer) sandboxGrantFor(ctx context.Context, surface, orgID, sub, email string, memberOf []string) string {
+	if orgID == "" || !s.sandbox.offered(surface) {
+		return ""
+	}
+	if _, ok := sandboxOrgByID(s.chargeableOrgs(ctx, sub, email, memberOf), orgID); !ok {
+		return ""
+	}
+	return orgID
 }
 
 // token is the /oauth/token endpoint. It dispatches on grant_type:
@@ -583,20 +661,21 @@ func (s *oauthServer) tokenAuthorizationCode(w http.ResponseWriter, r *http.Requ
 	// middleware accepts the token on tool calls. Errors are logged
 	// but don't fail the OAuth flow — the downstream 401 (if any) is
 	// the actionable surface; the OAuth client did nothing wrong.
-	if perr := persistMCPSession(
-		r.Context(), accessToken, auth.UserSubject, auth.UserEmail,
-		auth.OrganizationIDs, accessTokenTTL,
-	); perr != nil {
+	sandboxOrgID := s.sandboxGrantFor(r.Context(), auth.Surface, auth.SandboxOrgID, auth.UserSubject, auth.UserEmail, auth.OrganizationIDs)
+	if perr := s.persistSession(r.Context(), accessToken, mcpSession{
+		UserSubject: auth.UserSubject, UserEmail: auth.UserEmail, OrganizationIDs: auth.OrganizationIDs,
+		ClientID: auth.ClientID, Surface: auth.Surface, SandboxOrgID: sandboxOrgID,
+	}, accessTokenTTL); perr != nil {
 		log.Printf("persistMCPSession failed for %s (%d orgs): %v", auth.UserEmail, len(auth.OrganizationIDs), perr)
 	} else {
-		log.Printf("persistMCPSession ok for %s (%d orgs)", auth.UserEmail, len(auth.OrganizationIDs))
+		log.Printf("persistMCPSession ok for %s (%d orgs) surface=%s sandbox=%t", auth.UserEmail, len(auth.OrganizationIDs), auth.Surface, sandboxOrgID != "")
 	}
 
 	resp := map[string]any{
 		"access_token": accessToken,
 		"token_type":   "Bearer",
 		"expires_in":   int(accessTokenTTL.Seconds()),
-		"scope":        auth.Scope,
+		"scope":        grantedScope(auth.Scope, sandboxOrgID != ""),
 	}
 
 	// Issue a refresh token only if we captured an (encrypted) upstream
@@ -608,12 +687,14 @@ func (s *oauthServer) tokenAuthorizationCode(w http.ResponseWriter, r *http.Requ
 		rt := &refreshToken{
 			HashedToken:       hashTokenB64(refreshTokenStr),
 			ClientID:          auth.ClientID,
-			Scope:             auth.Scope,
+			Scope:             grantedScope(auth.Scope, false),
 			UserSubject:       auth.UserSubject,
 			UserEmail:         auth.UserEmail,
 			OrganizationIDs:   auth.OrganizationIDs,
 			CognitoRefreshEnc: auth.CognitoRefreshEnc,
 			Expires:           time.Now().Add(refreshTokenTTL),
+			Surface:           auth.Surface,
+			SandboxOrgID:      auth.SandboxOrgID,
 		}
 		if perr := s.store.PutRefresh(r.Context(), rt); perr != nil {
 			log.Printf("PutRefresh failed for %s: %v (no refresh_token issued)", auth.UserEmail, perr)
@@ -687,26 +768,34 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 	// Re-resolve org memberships so grants/revocations at the org level
 	// take effect on refresh. Fall back to the last-known set on a
 	// transient DocumentDB error rather than dropping a live user.
-	orgIDs, oerr := resolveUserOrgs(r.Context(), sub, email)
+	orgIDs, oerr := s.userOrgs(r.Context(), sub, email)
 	if oerr != nil {
 		log.Printf("tokenRefresh: resolveUserOrgs failed for %s; using last-known %d orgs: %v", email, len(rt.OrganizationIDs), oerr)
 		orgIDs = rt.OrganizationIDs
 	}
 
+	// The sandbox grant is decided again on every refresh. Unlike the org
+	// list above it does not fall back to the last known answer: a session
+	// that can spend money is minted only on a fresh yes.
+	sandboxOrgID := s.sandboxGrantFor(r.Context(), rt.Surface, rt.SandboxOrgID, sub, email, orgIDs)
+
 	accessToken := randomHex(20)
-	if perr := persistMCPSession(r.Context(), accessToken, sub, email, orgIDs, accessTokenTTL); perr != nil {
+	if perr := s.persistSession(r.Context(), accessToken, mcpSession{
+		UserSubject: sub, UserEmail: email, OrganizationIDs: orgIDs,
+		ClientID: rt.ClientID, Surface: rt.Surface, SandboxOrgID: sandboxOrgID,
+	}, accessTokenTTL); perr != nil {
 		// Best-effort, same as the code grant: return the token anyway;
 		// the downstream 401 (if any) is the actionable surface.
 		log.Printf("tokenRefresh: persistMCPSession failed for %s: %v", email, perr)
 	} else {
-		log.Printf("tokenRefresh: refreshed session for %s (%d orgs)", email, len(orgIDs))
+		log.Printf("tokenRefresh: refreshed session for %s (%d orgs) surface=%s sandbox=%t", email, len(orgIDs), rt.Surface, sandboxOrgID != "")
 	}
 
 	resp := map[string]any{
 		"access_token": accessToken,
 		"token_type":   "Bearer",
 		"expires_in":   int(accessTokenTTL.Seconds()),
-		"scope":        rt.Scope,
+		"scope":        grantedScope(rt.Scope, sandboxOrgID != ""),
 	}
 
 	// Rotate: mint a new refresh token carrying the SAME upstream Cognito
@@ -725,6 +814,8 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 		OrganizationIDs:   orgIDs,
 		CognitoRefreshEnc: rt.CognitoRefreshEnc,
 		Expires:           rt.Expires,
+		Surface:           rt.Surface,
+		SandboxOrgID:      rt.SandboxOrgID,
 	}); perr != nil {
 		log.Printf("tokenRefresh: PutRefresh(rotated) failed for %s: %v (no refresh_token returned)", email, perr)
 	} else {

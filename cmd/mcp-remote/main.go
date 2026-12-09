@@ -121,13 +121,15 @@ func main() {
 	// in-memory otherwise. See store.go for the design.
 	store := buildOAuthStore(context.Background())
 	oauth := newOAuthServer(store, buildCrypter(context.Background()))
+	oauth.sandbox = sandboxPolicyFromEnv(os.Getenv)
+	log.Printf("sandbox tools: off=%t oauth_general=%t oauth_chatgpt=%t", oauth.sandbox.Off, oauth.sandbox.OAuth, oauth.sandbox.ChatGPT)
 	hostname, _ := os.Hostname()
 
 	handler := newHandler(serverDeps{
 		platformURL: platformURL,
 		hostname:    hostname,
 		oauth:       oauth,
-		tools:       sandboxToolOptions(os.Getenv),
+		tools:       sandboxToolOptions(oauth.sandbox),
 	})
 
 	srv := &http.Server{
@@ -297,18 +299,18 @@ type serverDeps struct {
 	tools mcpserver.Options
 }
 
-// sandboxToolOptions reads the hosted server's two sandbox switches.
+// sandboxToolOptions turns the hosted server's sandbox switches
+// (sandboxPolicyFromEnv, sandbox_grant.go) into the tool-list options.
 //
-//	MCP_SANDBOX_TOOLS=off        no session is offered the agent sandbox
-//	                             tools. Unset: a bp_ API token whose
-//	                             organization has sandboxes is.
-//	MCP_SANDBOX_TOOLS_OAUTH=true also ask for OAuth sessions (chat
-//	                             connectors). Unset: an OAuth session always
-//	                             gets the read-only tool list.
-func sandboxToolOptions(getenv func(string) string) mcpserver.Options {
+// With MCP_SANDBOX_TOOLS=off nobody is listed the sandbox tools. Otherwise a
+// bp_ API token whose organization has sandboxes is, and an OAuth session is
+// asked about only when at least one OAuth surface is open: which sessions
+// then hold the grant is decided at the consent screen and written on the
+// session, and the Platform API answers for each session token.
+func sandboxToolOptions(p sandboxPolicy) mcpserver.Options {
 	return mcpserver.Options{
-		SandboxToolsOff:              strings.EqualFold(strings.TrimSpace(getenv("MCP_SANDBOX_TOOLS")), "off"),
-		SandboxToolsForOAuthSessions: strings.EqualFold(strings.TrimSpace(getenv("MCP_SANDBOX_TOOLS_OAUTH")), "true"),
+		SandboxToolsOff:              p.Off,
+		SandboxToolsForOAuthSessions: p.anyOAuth(),
 	}
 }
 

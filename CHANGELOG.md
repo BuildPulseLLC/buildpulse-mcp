@@ -15,9 +15,25 @@ Registry entry carry the same number.
   `list_snapshots`, `get_snapshot`, `delete_snapshot`, `create_preview_url`,
   `list_preview_urls` and `revoke_preview_url`. Every sandbox created through
   the MCP server has a lifetime (default 60 minutes) and a spend cap
-  (default $0.25). Every other session, including OAuth sessions, keeps the
-  same twelve read-only tools. `MCP_SANDBOX_TOOLS=off` /
-  `BUILDPULSE_SANDBOX_TOOLS=off` turns the sandbox tools off.
+  (default $0.25). Every other session keeps the same twelve read-only
+  tools. `MCP_SANDBOX_TOOLS=off` / `BUILDPULSE_SANDBOX_TOOLS=off` turns the
+  sandbox tools off.
+- Agent sandbox tools for OAuth sessions (hosted server). The consent screen
+  gains an optional choice, shown only to an owner or admin: "No sandboxes.
+  Read access only." (the default) or "Allow sandboxes, charged to
+  <organization>". It says that sandboxes cost money and states the caps. A
+  session whose user made the choice is offered the sandbox tools for that
+  one organization; every other session keeps the twelve read-only tools.
+  One switch per client surface: `MCP_SANDBOX_TOOLS_OAUTH=true` for general
+  MCP clients, `MCP_SANDBOX_TOOLS_CHATGPT=true` for ChatGPT, which stays
+  read-only until it is set.
+- Sandbox tool hints: `create_sandbox` and `resume_sandbox` say in their
+  title and first words that they cost money and carry
+  `_meta["io.buildpulse/billing"]`; `run_command` and `write_file` now declare
+  `destructiveHint` (they can remove or replace files inside the sandbox).
+- Sandbox errors about the organization's account (no payment card, a failed
+  payment, billing not set up) now say what a person does next and that
+  nothing was charged.
 
 ## mcp-v0.2.1 (2026-11-22)
 

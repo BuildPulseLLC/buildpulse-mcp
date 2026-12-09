@@ -60,3 +60,30 @@ variable "openai_apps_challenge" {
   type        = string
   default     = ""
 }
+
+# Agent sandbox tools for OAuth sessions, one switch per client surface.
+# The surface is decided by the host the authorization code is delivered to
+# (cmd/mcp-remote/sandbox_grant.go), never by the client's name.
+variable "sandbox_tools_oauth" {
+  description = "Per environment: MCP_SANDBOX_TOOLS_OAUTH. True offers the sandbox choice on the consent screen to OAuth sessions from general MCP clients (Claude, Cursor, local clients, any other MCP client). The user still has to choose it and name the organization charged."
+  type = object({
+    development = bool
+    production  = bool
+  })
+  default = {
+    development = true
+    production  = true
+  }
+}
+
+variable "sandbox_tools_chatgpt" {
+  description = "Per environment: MCP_SANDBOX_TOOLS_CHATGPT. True offers the same choice to OAuth sessions from ChatGPT (redirect hosts chatgpt.com and openai.com). False keeps the ChatGPT surface read-only: the twelve tools and the consent screen a plugin review covers. Turn it on only after the review is done."
+  type = object({
+    development = bool
+    production  = bool
+  })
+  default = {
+    development = false
+    production  = false
+  }
+}

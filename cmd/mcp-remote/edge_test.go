@@ -50,6 +50,8 @@ func edgePlatform(t *testing.T) (*httptest.Server, func() []edgeCall) {
 			_, _ = w.Write([]byte(`{"organizations":[{"id":"5b1f0c2e-1111-4222-8333-444455556666","name":"Acme"}]}`))
 		case r.Method == http.MethodPut:
 			_, _ = w.Write([]byte(`{"state":"done"}`))
+		case strings.HasSuffix(r.URL.Path, "/exec"):
+			_, _ = w.Write([]byte(`{"id":7,"state":"done","exitCode":0}`))
 		default:
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"id":"` + edgeSandboxID + `","state":"ready"}`))
@@ -199,6 +201,7 @@ func TestLargeWriteFileStillWorksForASandboxCredential(t *testing.T) {
 func TestLargeBodiesAreCappedInFlight(t *testing.T) {
 	platform, _ := edgePlatform(t)
 	limits := newEdgeLimits(func(string) string { return "" })
+	limits.slotWait = 20 * time.Millisecond
 	release := make(chan struct{})
 	var inFlight sync.WaitGroup
 	entered := make(chan struct{}, mcpLargeBodySlots+1)
@@ -251,6 +254,82 @@ func TestLargeBodiesAreCappedInFlight(t *testing.T) {
 	if w := mcpPost(h2, edgeSandboxToken, zeros(2<<20), 2<<20, nil); w.Code != http.StatusOK {
 		t.Errorf("after the large requests finished: %d", w.Code)
 	}
+}
+
+// Between the small cap and 1 MB (a script for run_command, a source file):
+// read for a credential that may use sandboxes, refused unread for any other,
+// and bounded in flight. A request that finds no slot waits for one, without
+// its body being read, and takes it when one frees up.
+func TestMediumBodiesNeedASandboxCredentialAndASlot(t *testing.T) {
+	platform, calls := edgePlatform(t)
+	h := edgeHandler(platform.URL)
+	script := strings.Repeat("echo line\n", 20000) // about 200 KB
+	args, _ := json.Marshal(map[string]any{"sandbox_id": edgeSandboxID, "command": script})
+	rpc := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"run_command","arguments":` + string(args) + `}}`
+	if len(rpc) <= mcpBodyLimit || len(rpc) > mcpMediumBodyLimit {
+		t.Fatalf("the test body is %d bytes, not in the medium tier", len(rpc))
+	}
+	if w := mcpPostString(h, edgeSandboxToken, rpc); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"isError":true`) {
+		t.Fatalf("a 200 KB run_command with a sandbox credential: %d %.200s", w.Code, w.Body.String())
+	}
+	reached := false
+	for _, c := range calls() {
+		if strings.HasSuffix(c.path, "/exec") && c.bytes > 200<<10 {
+			reached = true
+		}
+	}
+	if !reached {
+		t.Error("the command did not reach the API whole")
+	}
+	body := &countingReader{r: strings.NewReader(rpc)}
+	if w := mcpPost(h, edgePlainToken, body, int64(len(rpc)), nil); w.Code != http.StatusRequestEntityTooLarge || body.n.Load() != 0 {
+		t.Errorf("the same body without sandboxes: status %d after reading %d bytes", w.Code, body.n.Load())
+	}
+
+	limits := newEdgeLimits(func(string) string { return "" })
+	limits.slotWait = 30 * time.Millisecond
+	release := make(chan struct{})
+	entered := make(chan struct{}, mcpMediumBodySlots+2)
+	guarded := limits.guardMCP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		entered <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}), func(*http.Request, string) bool { return true })
+	var wg sync.WaitGroup
+	for i := 0; i < mcpMediumBodySlots; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); mcpPost(guarded, edgeSandboxToken, zeros(200<<10), 200<<10, nil) }()
+	}
+	for i := 0; i < mcpMediumBodySlots; i++ {
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the medium requests did not start")
+		}
+	}
+	extra := &countingReader{r: zeros(200 << 10)}
+	if w := mcpPost(guarded, edgeSandboxToken, extra, 200<<10, nil); w.Code != http.StatusTooManyRequests || extra.n.Load() != 0 {
+		t.Errorf("one medium body too many: status %d, %d bytes read", w.Code, extra.n.Load())
+	}
+	// The large tier has its own slots: medium bodies do not use them up.
+	if len(limits.largeBodies) != 0 {
+		t.Error("medium bodies took large slots")
+	}
+	// A waiter gets the slot the moment one is released.
+	limits.slotWait = 5 * time.Second
+	waited := make(chan int, 1)
+	go func() { waited <- mcpPost(guarded, edgeSandboxToken, zeros(200<<10), 200<<10, nil).Code }()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	select {
+	case code := <-waited:
+		if code != http.StatusOK {
+			t.Errorf("a request that waited for a slot: %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a waiting request never got the released slot")
+	}
+	wg.Wait()
 }
 
 // Requests with no credential are challenged up to the rate, then told to

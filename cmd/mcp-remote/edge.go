@@ -6,10 +6,10 @@ package main
 // of it into memory. The OAuth endpoints are unauthenticated by design. This
 // file bounds what one caller can make the process do:
 //
-//   - a cap on the request body: small for every request, large only for a
-//     credential the Platform API has confirmed may use sandboxes (the one
-//     tool with a large argument is write_file);
-//   - a cap on how many large bodies are held at once;
+//   - a cap on the request body: small for every request, larger only for a
+//     credential the Platform API has confirmed may use sandboxes (the tools
+//     with large arguments are write_file and run_command);
+//   - a cap on how many larger bodies are held at once;
 //   - a read deadline per request;
 //   - request rates per client address and per credential.
 //
@@ -38,25 +38,36 @@ import (
 )
 
 const (
-	// mcpBodyLimit is the most an MCP request may carry. Every read-only
-	// tool call is a few hundred bytes.
-	mcpBodyLimit = 1 << 20
-	// mcpLargeBodyLimit is the cap for a credential that may use sandboxes:
-	// write_file takes up to 10 MB, which is under 14 MB as base64 inside
-	// the JSON-RPC envelope.
-	mcpLargeBodyLimit = 16 << 20
-	// mcpLargeBodySlots is how many bodies over mcpBodyLimit one task holds
-	// at once. A large body is copied more than once on its way to the tool
-	// (the transport, the JSON decoder, the base64 decoder), so this is what
-	// keeps a burst of them inside the task's memory.
-	mcpLargeBodySlots = 4
-	// mcpLargeBodyRead is how long a large body may take to arrive. Small
-	// requests keep the server's own read timeout.
-	mcpLargeBodyRead = 60 * time.Second
+	// mcpBodyLimit is the most an MCP request may carry unless its
+	// credential may use sandboxes. Every read-only tool call is a few
+	// hundred bytes. It is deliberately small: a body is held in memory as it
+	// arrives, so this times the number of requests one caller may have open
+	// is what a caller with a made-up token can make a task hold.
+	mcpBodyLimit = 64 << 10
+	// mcpMediumBodyLimit and mcpLargeBodyLimit are the caps for a credential
+	// that may use sandboxes. Medium covers a script passed to run_command
+	// or an ordinary source file; large covers write_file's 10 MB, which is
+	// under 14 MB as base64 inside the JSON-RPC envelope.
+	mcpMediumBodyLimit = 1 << 20
+	mcpLargeBodyLimit  = 16 << 20
+	// How many medium and large bodies one task holds at once. A body is
+	// copied several times on its way to the tool (the transport, the JSON
+	// decoder, the schema check, the base64 decoder): a 10 MB write_file
+	// peaks at roughly 110 MB of heap, measured. Two of those, plus the
+	// medium ones, stay inside a 512 MB task; four did not.
+	mcpMediumBodySlots = 8
+	mcpLargeBodySlots  = 2
+	// mcpSlotWait is how long a request waits for a slot before it is asked
+	// to retry. Its body is not read while it waits.
+	mcpSlotWait = 5 * time.Second
+	// How long a medium or large body may take to arrive, from the moment
+	// it has its slot. Small requests keep the server's own read timeout.
+	mcpMediumBodyRead = 15 * time.Second
+	mcpLargeBodyRead  = 60 * time.Second
 	// rpcPeekLimit is the largest body whose JSON-RPC id is read and handed
 	// to the tool handlers (mcpserver.RequestIDHeader): what makes a repeat
 	// of a create_sandbox call recognisable as one.
-	rpcPeekLimit = 64 << 10
+	rpcPeekLimit = mcpBodyLimit
 	// oauthBodyLimit caps the form bodies of the OAuth endpoints.
 	oauthBodyLimit = 64 << 10
 
@@ -166,7 +177,9 @@ type edgeLimits struct {
 	oauthAuthorize, oauthToken, oauthOther *windowCounter
 	probeRefusals                          *windowCounter
 
-	largeBodies chan struct{}
+	mediumBodies, largeBodies chan struct{}
+	// slotWait is mcpSlotWait; a field so a test need not wait it out.
+	slotWait time.Duration
 }
 
 func newEdgeLimits(getenv func(string) string) *edgeLimits {
@@ -179,7 +192,9 @@ func newEdgeLimits(getenv func(string) string) *edgeLimits {
 		oauthToken:     newWindowCounter(oauthTokenPerIP, edgeWindow),
 		oauthOther:     newWindowCounter(oauthOtherPerIP, edgeWindow),
 		probeRefusals:  newWindowCounter(probeRefusalsPerIP, probeWindow),
+		mediumBodies:   make(chan struct{}, mcpMediumBodySlots),
 		largeBodies:    make(chan struct{}, mcpLargeBodySlots),
+		slotWait:       mcpSlotWait,
 	}
 }
 
@@ -308,27 +323,33 @@ func (e *edgeLimits) guardMCP(next http.Handler, mayUseSandboxes func(*http.Requ
 		}
 
 		// Body cap. Anything over the small cap is only read for a credential
-		// that may use sandboxes; a body with no declared length is capped the
-		// same way while it is read.
+		// that may use sandboxes, and then only while a slot is free; a body
+		// with no declared length is capped the same way while it is read.
 		limit := int64(mcpBodyLimit)
+		var slots chan struct{}
+		read := time.Duration(0)
 		if (r.ContentLength > mcpBodyLimit || r.ContentLength < 0) && mayUseSandboxes(r, token) {
-			limit = mcpLargeBodyLimit
+			if r.ContentLength >= 0 && r.ContentLength <= mcpMediumBodyLimit {
+				limit, slots, read = mcpMediumBodyLimit, e.mediumBodies, mcpMediumBodyRead
+			} else {
+				limit, slots, read = mcpLargeBodyLimit, e.largeBodies, mcpLargeBodyRead
+			}
 		}
 		if r.ContentLength > limit {
 			log.Printf("mcp: refused a %d byte body (limit %d) ip=%s", r.ContentLength, limit, ip)
 			writeTooLarge(w, limit)
 			return
 		}
-		if limit == mcpLargeBodyLimit {
-			select {
-			case e.largeBodies <- struct{}{}:
-				defer func() { <-e.largeBodies }()
-			default:
-				log.Printf("mcp: %d large bodies already in flight; asked ip=%s to retry", mcpLargeBodySlots, ip)
+		if slots != nil {
+			if !e.acquire(r.Context(), slots) {
+				log.Printf("mcp: no slot for a %d byte body within %s; asked ip=%s to retry", r.ContentLength, e.slotWait, ip)
 				tooManyRequests(w, time.Second)
 				return
 			}
-			extendReadDeadline(r, mcpLargeBodyRead)
+			defer func() { <-slots }()
+			// The wait for the slot came out of the server's read timeout;
+			// the body gets its own from here.
+			extendReadDeadline(r, read)
 		}
 
 		body := &cappedBody{rc: http.MaxBytesReader(w, r.Body, limit)}
@@ -340,6 +361,26 @@ func (e *edgeLimits) guardMCP(next http.Handler, mayUseSandboxes func(*http.Requ
 		}
 		next.ServeHTTP(&tooLargeWriter{ResponseWriter: w, body: body, limit: limit}, r)
 	})
+}
+
+// acquire takes a slot, waiting up to slotWait for one. Nothing of the body
+// is read while it waits.
+func (e *edgeLimits) acquire(ctx context.Context, slots chan struct{}) bool {
+	select {
+	case slots <- struct{}{}:
+		return true
+	default:
+	}
+	t := time.NewTimer(e.slotWait)
+	defer t.Stop()
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-t.C:
+		return false
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // cappedBody remembers that the cap was hit, so the answer can say so.

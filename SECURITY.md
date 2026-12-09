@@ -160,10 +160,12 @@ cost money, so they are held to different rules from the read tools:
   carries a credential, a preview URL or its token, a command, a file path or
   contents, or anything a tool returned.
 - **Request limits at the edge (hosted).** `cmd/mcp-remote/edge.go`. A
-  request body on `/mcp` is capped at 1 MB, or 16 MB for a credential the
-  Platform API has confirmed may use sandboxes (`write_file` takes 10 MB);
-  a body over the cap is refused with 413 before it is read. At most four
-  large bodies are held at once per task. Requests are rated per client
+  request body on `/mcp` is capped at 64 KB. A credential the Platform API
+  has confirmed may use sandboxes may send up to 16 MB (`write_file` takes
+  10 MB). A body over the cap is refused with 413 before it is read. Per
+  task, at most eight bodies between 64 KB and 1 MB and two larger ones are
+  held at once; a request that finds no slot waits a few seconds, unread,
+  and is then asked to retry. Requests are rated per client
   address and per credential on `/mcp`, and per client address on the OAuth
   endpoints (dynamic registration keeps its own, slower limit); over the
   rate the answer is 429 with `Retry-After`. `MCP_EDGE_RATE_LIMITS=off`

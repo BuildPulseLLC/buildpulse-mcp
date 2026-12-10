@@ -60,3 +60,13 @@ variable "openai_apps_challenge" {
   type        = string
   default     = ""
 }
+
+# The run_in_job tool and its OAuth permission (cmd/mcp-remote, README "Run a
+# command in a running job"). Anything but "on" leaves both out entirely.
+variable "job_exec_tool" {
+  description = "Per environment: \"on\" offers the run_in_job tool and the buildpulse.jobs.exec permission to signed-in people. An environment with no entry has neither."
+  type        = map(string)
+  default = {
+    development = "on"
+  }
+}

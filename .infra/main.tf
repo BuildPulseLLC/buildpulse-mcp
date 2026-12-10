@@ -119,6 +119,9 @@ resource "aws_ecs_task_definition" "definition" {
         # Wiring it here rather than hardcoding keeps turning it on to an
         # apply, not a code change and image build, during a submission.
         { name = "OPENAI_APPS_CHALLENGE", value = var.openai_apps_challenge },
+        # run_in_job and its permission: off unless this environment is listed
+        # as "on" in var.job_exec_tool.
+        { name = "MCP_JOB_EXEC_TOOL", value = lookup(var.job_exec_tool, var.environment, "off") },
         # DocumentDB — needed so cmd/mcp-remote/mongo.go can resolve
         # the Cognito user → memberships → org UUIDs on OAuth callback
         # and persist the resulting mcpSession. Without this, OAuth

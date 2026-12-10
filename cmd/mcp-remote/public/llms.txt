@@ -27,6 +27,10 @@ The server is hosted at `https://mcp.buildpulse.io/mcp` (Streamable HTTP) and pu
 - get_repo_flakiness: current flakiness % for a repository (last 14 days).
 - get_repo_coverage: current code-coverage % from the latest report.
 
+Off by default, and not one of the twelve tools above:
+
+- run_in_job: run one shell command inside a CI job that is running on BuildPulse runners, as the signed-in person; returns `exit_code`, `stdout`, `stderr`, `truncated` and `timed_out` (each output stream capped at 24,000 characters; `timeout_seconds` 1 to 300, default 60). An organization owner has to turn it on in the organization settings first. It needs an OAuth sign-in with the permission "Run commands inside your running CI jobs, as you" (an API token cannot use it, and it is not available over stdio) and write access to the repository.
+
 Multi-tenant rule: if `list_my_organizations` returns two or more organizations, pass `organization_id` on every repo-scoped call. The server does not guess; omitting it returns an error that lists the accessible organizations and their UUIDs.
 
 ## Prompts

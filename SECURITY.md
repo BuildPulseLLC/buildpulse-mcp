@@ -34,6 +34,11 @@ offered only to a `bp_` token with the `sandbox:write` scope in an
 organization that has sandboxes. Every other session sees the read-only
 surface this document describes, unchanged.
 
+A second one exists only when the operator of the hosted server turns it on:
+`run_in_job`, which runs a command inside a running CI job as the signed-in
+person (see "Running a command in a running job" below). It is off by
+default.
+
 ## Trust boundaries
 
 1. **The model is untrusted.** Tool schemas are advertised on purpose (MCP).
@@ -143,6 +148,56 @@ cost money, so they are held to different rules from the read tools:
   `delete_snapshot`, `revoke_preview_url`) declare `destructiveHint`, so
   clients that confirm destructive calls will ask first. `run_command` and
   `create_preview_url` declare `openWorldHint`.
+
+## Running a command in a running job (`run_in_job`)
+
+`run_in_job` runs one shell command inside a CI job that is running on
+BuildPulse runners, through the Platform API's
+`POST /api/v1/runners/debug/exec`, and returns its exit code and output. It
+is the most this server can do, so several parties each have to say yes
+before it does anything:
+
+- **Operator switch.** The tool is registered only when the hosted server
+  runs with `MCP_JOB_EXEC_TOOL=on`. Unset, no session is listed it, the OAuth
+  issuer neither advertises nor grants the scope below, and the surface is
+  the one this document describes above. The stdio server never has it.
+  `internal/mcpserver/tools_job_exec.go`.
+- **A person, not an organization.** The command runs as the person who
+  signed in with OAuth. A `bp_` API token is never listed the tool. A legacy
+  40-hex API token cannot be told from an OAuth session by this server, so it
+  is listed the tool, and the Platform API refuses its calls
+  (`person_required`).
+- **A permission the person approved.** The session must carry the
+  `buildpulse.jobs.exec` scope. The issuer grants it only when the client
+  asked for it and the person approved a consent screen that says "Run
+  commands inside your running CI jobs, as you". It is stored on the session
+  (`mcpSessions.scopes`) and carried through refresh. A refresh never adds
+  it: a session approved without it gets it only when the person signs in
+  and approves again. A session from before the scope existed has no scopes
+  recorded and is read-only. `cmd/mcp-remote/oauth_scope.go`.
+- **The organization's switches.** An owner or admin must have turned on
+  Debug shell and, separately, coding agents running commands in running
+  jobs. Both are off by default.
+- **The person's own access, checked on every call.** The Platform API
+  re-reads the person's membership of the organization and their write
+  access to the repository on GitHub, and checks that the job is in progress
+  on BuildPulse runners, is not a fork run and is not an open source program
+  job.
+- **platform-api decides.** This server holds none of those rules. It checks
+  the shape of the arguments (a GitHub job link, a command of at most 16,384
+  bytes, a timeout of 1 to 300 seconds), sends the caller's own credential,
+  and turns each refusal into a sentence that says what to do.
+- **The job is the blast radius.** The command runs inside the job, as the
+  `runner` user. It can read and change what the job can,
+  and prompt injection can make an agent run anything there. The tool
+  declares `destructiveHint` and `openWorldHint`, so clients that confirm
+  such calls ask first, and its description tells the model to ask the
+  person before changing anything outside the job.
+- **Job output is data.** The description says that what comes back is
+  untrusted and must not be followed as instructions.
+- **Audit.** This server's audit line for the tool carries the tool name, the
+  outcome and the token key, never the command, the job link or the output.
+  The Platform API records every command for the organization.
 
 ## Rate limits, audit log, and revocation
 

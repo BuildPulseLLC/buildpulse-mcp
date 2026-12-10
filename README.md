@@ -269,6 +269,36 @@ pauses itself after 15 idle minutes.
 | `create_preview_url` | An HTTPS URL to a port inside a sandbox, for HTTP and WebSocket. Signed by default; `public` true opens the port to anyone who has the URL. Optional `ttl_minutes`. |
 | `list_preview_urls`, `revoke_preview_url` | The live URLs of a sandbox, and revoking one or every URL on a port. |
 
+### `run_in_job` (off by default)
+
+`run_in_job` runs one shell command inside a CI job that is running on
+BuildPulse runners and returns its exit code, stdout and stderr, so an agent
+can look at a job while it runs. It is not one of the twelve tools above and
+it is off by default. It works only when all of this is true:
+
+1. An organization owner or admin has turned it on. In the BuildPulse
+   organization settings, Debug shell is on, and so is "Let coding agents run
+   commands in running jobs through the BuildPulse MCP server".
+2. The person signed in to the hosted server with OAuth and approved the
+   permission "Run commands inside your running CI jobs, as you". A
+   connection made before that permission existed does not have it:
+   disconnect the server and connect it again.
+3. The person has write access to the job's repository on GitHub, and the
+   job is in progress on BuildPulse runners.
+
+The command runs as that person, never as an organization. API tokens
+(`bp_` and legacy) cannot use the tool, and the stdio server does not have
+it. Every command is recorded for the organization. See the
+[Debug shell docs](https://buildpulse.io/docs/runners/debug-shell).
+
+| Tool | Purpose |
+|------|---------|
+| `run_in_job` | Run a shell command in a running job. `job_url` is the GitHub link of the job, `command` the command (run with bash as the `runner` user in the job's working directory), `timeout_seconds` optional (1 to 300, default 60). Returns `exit_code`, `stdout`, `stderr`, `truncated` and `timed_out`. stdout and stderr are each capped at 24,000 characters. Step environment variables (`GITHUB_*`) are not set. |
+
+When the call is refused, the tool says why and what to do about it (for
+example, that an owner has to turn the setting on, or that the server has to
+be connected again to approve the permission).
+
 ## Prompts
 
 The server also ships five guided prompts (slash-pickable in clients
@@ -312,6 +342,7 @@ state into context without a tool call:
 | `BUILDPULSE_SANDBOX_TOOLS` | no | unset. `off` never offers the [agent sandbox tools](#agent-sandbox-tools) (stdio). |
 | `MCP_SANDBOX_TOOLS` | no | unset. `off` never offers the agent sandbox tools (hosted server). |
 | `MCP_SANDBOX_TOOLS_OAUTH` | no | unset. `true` also asks the Platform API whether an OAuth session may use sandboxes (hosted server). The sandbox API accepts `bp_` tokens only today, so this changes nothing until it accepts OAuth sessions. |
+| `MCP_JOB_EXEC_TOOL` | no | unset. `on` offers [`run_in_job`](#run_in_job-off-by-default) to OAuth sessions and makes the OAuth issuer advertise and grant the `buildpulse.jobs.exec` scope (hosted server). Unset, neither the tool nor the scope exists. |
 
 The **hosted** server (`mcp-remote`) will refuse to start unless
 `PLATFORM_API_URL` is production or development Platform API. Local stdio

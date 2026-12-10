@@ -96,7 +96,7 @@ var consentPage = template.Must(template.New("consent").Parse(`<!DOCTYPE html>
 <body>
   <div class="card">
     <h1>Authorize access</h1>
-    <p class="sub"><strong>{{.ClientName}}</strong> wants to read BuildPulse data for <strong>{{.UserEmail}}</strong>.</p>
+    <p class="sub"><strong>{{.ClientName}}</strong> wants to read BuildPulse data{{if .JobExec}} and run commands in your running CI jobs{{end}} for <strong>{{.UserEmail}}</strong>.</p>
 
     {{if .Recognised}}
     <div class="note">
@@ -118,6 +118,9 @@ var consentPage = template.Must(template.New("consent").Parse(`<!DOCTYPE html>
     <ul>
       <li>Read your organizations and repositories</li>
       <li>Read test results, flaky tests, failures and coverage</li>
+      {{- if .JobExec}}
+      <li><strong>Run commands inside your running CI jobs, as you</strong></li>
+      {{- end}}
     </ul>
 
     <form method="POST" action="/oauth/consent" class="row">
@@ -181,6 +184,11 @@ type consentView struct {
 	// destination was recognised as. See classifyDestination.
 	Recognised bool
 	DestLabel  string
+
+	// JobExec is set when the client asked for the buildpulse.jobs.exec
+	// scope: the page then says, in plain words, that approving lets the
+	// application run commands in the person's running CI jobs.
+	JobExec bool
 }
 
 // consentCSP builds the consent page's policy.
@@ -350,7 +358,7 @@ func (s *oauthServer) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("consent: approved sub=%s client=%s (%s)", pending.UserSubject, pending.ClientID, pending.ClientName)
+	log.Printf("consent: approved sub=%s client=%s (%s) scope=%q", pending.UserSubject, pending.ClientID, pending.ClientName, pending.Scope)
 	handOffToClient(w, r, appendQuery(pending.RedirectURI, url.Values{
 		"code":  {code},
 		"state": {pending.OriginalState},

@@ -53,6 +53,11 @@ type Options struct {
 	// sandbox tools' audit line: one upstream call per credential, remembered
 	// (tools_sandboxes_audit.go). The hosted server sets it.
 	AuditOrganization bool
+	// JobExecTool lists run_in_job, which runs a command inside a running CI
+	// job as the signed-in person (tools_job_exec.go). Off by default; the
+	// hosted server sets it with MCP_JOB_EXEC_TOOL=on. Even when set, a bp_
+	// API token is never listed the tool.
+	JobExecTool bool
 }
 
 // NewWithOptions is New with the switches in Options (tools_sandboxes.go).
@@ -87,6 +92,11 @@ func NewWithOptions(client *Client, opts Options) *mcp.Server {
 	// and a call to a tool that is not listed is refused as unknown.
 	if client.SandboxesVisible(context.Background(), opts) {
 		registerSandboxTools(s, client)
+	}
+	// run_in_job only when the operator has turned it on, and never for a
+	// bp_ API token (tools_job_exec.go).
+	if client.JobExecVisible(opts) {
+		registerJobExecTool(s, client)
 	}
 	registerPrompts(s)
 	registerResources(s, client)

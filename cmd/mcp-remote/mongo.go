@@ -150,10 +150,18 @@ func resolveUserOrgs(ctx context.Context, cognitoSub, cognitoEmail string) ([]st
 // (same scheme as apiTokens: base64(sha256(token))) — the plaintext
 // never lives at rest. Returns the plaintext token for the caller
 // to hand back to the OAuth client.
-func persistMCPSession(ctx context.Context, plaintextToken, cognitoSub, cognitoEmail string, orgIDs []string, ttl time.Duration) error {
+//
+// scopes are the OAuth scopes the person approved for this session, stored
+// as an array of strings in the `scopes` field. The Platform API reads it to
+// decide what the session may do beyond reading; a session written before
+// the field existed has none and is read-only.
+func persistMCPSession(ctx context.Context, plaintextToken, cognitoSub, cognitoEmail string, orgIDs, scopes []string, ttl time.Duration) error {
 	db := dbDatabase()
 	if db == nil {
 		return errors.New("DocumentDB not configured")
+	}
+	if len(scopes) == 0 {
+		scopes = []string{defaultScope}
 	}
 
 	sum := sha256.Sum256([]byte(plaintextToken))
@@ -165,6 +173,7 @@ func persistMCPSession(ctx context.Context, plaintextToken, cognitoSub, cognitoE
 		"organizationIds": orgIDs,
 		"cognitoSub":      cognitoSub,
 		"cognitoEmail":    cognitoEmail,
+		"scopes":          scopes,
 		"createdAt":       now,
 		"expiresAt":       now.Add(ttl),
 	})

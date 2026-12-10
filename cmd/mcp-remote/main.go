@@ -127,7 +127,7 @@ func main() {
 		platformURL: platformURL,
 		hostname:    hostname,
 		oauth:       oauth,
-		tools:       sandboxToolOptions(os.Getenv),
+		tools:       toolOptionsFromEnv(os.Getenv),
 	})
 
 	srv := newHTTPServer(":"+port, handler) // timeouts and caps: edge.go
@@ -288,7 +288,7 @@ type serverDeps struct {
 	hostname string
 	// oauth owns the authorization-server endpoints.
 	oauth *oauthServer
-	// tools are the tool-list switches (sandboxToolOptions).
+	// tools are the tool-list switches (toolOptionsFromEnv).
 	tools mcpserver.Options
 }
 
@@ -305,6 +305,22 @@ func sandboxToolOptions(getenv func(string) string) mcpserver.Options {
 		SandboxToolsOff:              strings.EqualFold(strings.TrimSpace(getenv("MCP_SANDBOX_TOOLS")), "off"),
 		SandboxToolsForOAuthSessions: strings.EqualFold(strings.TrimSpace(getenv("MCP_SANDBOX_TOOLS_OAUTH")), "true"),
 	}
+}
+
+// toolOptionsFromEnv reads every tool-list switch of the hosted server: the
+// two sandbox switches (sandboxToolOptions) and
+//
+//	MCP_JOB_EXEC_TOOL=on         offer run_in_job, which runs a command in a
+//	                             running CI job as the signed-in person, to
+//	                             sessions that are not a bp_ API token.
+//	                             Unset: nobody is offered it. The same
+//	                             switch makes the OAuth issuer advertise and
+//	                             grant the buildpulse.jobs.exec scope
+//	                             (oauth_scope.go).
+func toolOptionsFromEnv(getenv func(string) string) mcpserver.Options {
+	o := sandboxToolOptions(getenv)
+	o.JobExecTool = jobExecOn(getenv)
+	return o
 }
 
 // newHandler builds the complete routing table plus the middleware chain.
@@ -443,12 +459,20 @@ func newHandler(d serverDeps) http.Handler {
 	// authorization server and the discovery chain dead-ends.
 	issuer := strings.TrimSuffix(d.oauth.issuer, "/")
 	protectedResource := func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{
+		doc := map[string]any{
 			"resource":                 issuer + "/mcp",
 			"authorization_servers":    []string{issuer},
 			"bearer_methods_supported": []string{"header"},
 			"resource_documentation":   "https://platform.buildpulse.io/docs/mcp",
-		})
+		}
+		// Scopes are listed here only while run_in_job is on. A client picks
+		// the scopes it asks for from this list, so this is what puts
+		// buildpulse.jobs.exec in front of the person on the consent screen.
+		// With the switch off the document is what it always was.
+		if d.oauth.jobExec {
+			doc["scopes_supported"] = d.oauth.scopes()
+		}
+		writeJSON(w, doc)
 	}
 	mux.HandleFunc("GET "+wellKnownProtectedResrc, protectedResource)
 	mux.HandleFunc("GET "+wellKnownProtectedRsrcMCP, protectedResource)

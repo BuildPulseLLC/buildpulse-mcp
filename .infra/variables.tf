@@ -68,5 +68,6 @@ variable "job_exec_tool" {
   type        = map(string)
   default = {
     development = "on"
+    production  = "on"
   }
 }

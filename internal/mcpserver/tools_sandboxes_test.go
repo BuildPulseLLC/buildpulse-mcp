@@ -52,7 +52,7 @@ func fakeSandboxPlatform(t *testing.T, quoteStatus int, answer func(c sbxCall) (
 		if r.URL.Path == "/api/v1/sandboxes/quote" {
 			w.WriteHeader(quoteStatus)
 			if quoteStatus == 200 {
-				_, _ = w.Write([]byte(`{"size":"x64-2x","costPerMinuteUsd":0.0028,"costPerHourUsd":0.168,"billing":"per second"}`))
+				_, _ = w.Write([]byte(`{"size":"x64-2x","costPerMinuteUsd":0.0026,"costPerHourUsd":0.156,"billing":"per second"}`))
 			}
 			return
 		}
@@ -187,12 +187,12 @@ func decodeOut(t *testing.T, res *mcp.CallToolResult, v any) {
 
 func TestCreateSandboxAppliesTheChatDefaults(t *testing.T) {
 	platform, calls := fakeSandboxPlatform(t, 200, func(c sbxCall) (int, string) {
-		return 201, `{"id":"` + testSbxID + `","state":"ready","size":"x64-2x","costUsd":0,"costPerMinuteUsd":0.0028,"maxCostUsd":0.25,"timeoutSeconds":3600}`
+		return 201, `{"id":"` + testSbxID + `","state":"ready","size":"x64-2x","costUsd":0,"costPerMinuteUsd":0.0026,"maxCostUsd":0.25,"timeoutSeconds":3600}`
 	})
 	cs := sessionWithToken(t, platform, sbxToken(t))
 	var out sandboxOut
 	decodeOut(t, callTool(t, cs, "create_sandbox", map[string]any{"name": "fix-412"}), &out)
-	if out.ID != testSbxID || out.MaxCostUSD != 0.25 || out.CostPerMinuteUSD != 0.0028 {
+	if out.ID != testSbxID || out.MaxCostUSD != 0.25 || out.CostPerMinuteUSD != 0.0026 {
 		t.Fatalf("out: %+v", out)
 	}
 	c := calls()[1]

@@ -92,7 +92,7 @@ func TestWiredSandboxToolGate(t *testing.T) {
 		}
 		switch r.Header.Get("Authorization") {
 		case "Bearer " + allowed:
-			_, _ = w.Write([]byte(`{"size":"x64-2x","costPerMinuteUsd":0.0028}`))
+			_, _ = w.Write([]byte(`{"size":"x64-2x","costPerMinuteUsd":0.0026}`))
 		case "Bearer " + oauthSession:
 			oauthProbes.Add(1)
 			w.WriteHeader(http.StatusUnauthorized)

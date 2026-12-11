@@ -35,7 +35,7 @@ func probeServer(t *testing.T, status int, body string) (*httptest.Server, *atom
 	return srv, &n
 }
 
-const quoteOK = `{"size":"x64-2x","costPerMinuteUsd":0.0028,"costPerHourUsd":0.168}`
+const quoteOK = `{"size":"x64-2x","costPerMinuteUsd":0.0026,"costPerHourUsd":0.156}`
 
 func jsonBody(t *testing.T, c sbxCall) map[string]any {
 	t.Helper()
@@ -653,7 +653,7 @@ func TestSandboxToolTextNamesNoPrice(t *testing.T) {
 	tools := toolNames(t, sessionWithToken(t, platform, sbxToken(t)))
 	for _, name := range sandboxToolNames {
 		tl := tools[name]
-		for _, stale := range []string{"0.004", "0.0028", "0.0014", "0.002 "} {
+		for _, stale := range []string{"0.004", "0.0028", "0.0026", "0.0014", "0.0013", "0.002 "} {
 			if strings.Contains(tl.Description, stale) {
 				t.Errorf("%s: the description names a price (%s)", name, stale)
 			}

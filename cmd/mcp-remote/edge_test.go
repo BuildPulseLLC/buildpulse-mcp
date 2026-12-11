@@ -45,7 +45,7 @@ func edgePlatform(t *testing.T) (*httptest.Server, func() []edgeCall) {
 		}
 		switch {
 		case r.URL.Path == "/api/v1/sandboxes/quote":
-			_, _ = w.Write([]byte(`{"size":"x64-2x","costPerMinuteUsd":0.0028}`))
+			_, _ = w.Write([]byte(`{"size":"x64-2x","costPerMinuteUsd":0.0026}`))
 		case r.URL.Path == "/api/me/organizations":
 			_, _ = w.Write([]byte(`{"organizations":[{"id":"5b1f0c2e-1111-4222-8333-444455556666","name":"Acme"}]}`))
 		case r.Method == http.MethodPut:

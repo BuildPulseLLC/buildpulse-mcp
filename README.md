@@ -248,7 +248,7 @@ These tools are offered only to a `bp_` API token that carries the
 sandboxes. Every other session, including every OAuth session, gets the
 twelve read-only tools above and nothing else. A sandbox is a private Linux
 microVM (2 vCPU, 4 GiB memory, 20 GiB disk) from the BuildPulse CI runner
-image, billed per second at $0.0014 per vCPU-minute ($0.0028 a minute).
+image, billed per second at $0.0013 per vCPU-minute ($0.0026 a minute).
 A paused sandbox is not billed.
 
 Every sandbox the MCP server creates has a lifetime (default 60 minutes, at

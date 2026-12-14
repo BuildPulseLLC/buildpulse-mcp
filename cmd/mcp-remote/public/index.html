@@ -4,25 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BuildPulse MCP Server</title>
-<meta name="description" content="Hosted Model Context Protocol server for BuildPulse: faster, cheaper CI runners with Test Intelligence built in. Twelve read-only tools for runner usage and savings, flaky tests, recent CI failures, per-run results, flakiness and coverage, for Claude, ChatGPT, Cursor, VS Code, Windsurf, and Cline.">
+<meta name="description" content="Hosted Model Context Protocol server for BuildPulse: agent sandboxes, CI runners and test analytics for AI agents. Sandbox tools to create a Linux microVM, run commands, snapshot it and preview a port, plus read-only tools for runner usage, flaky tests, CI failures and coverage, for Claude, ChatGPT, Cursor, VS Code, Windsurf, and Cline.">
 <link rel="canonical" href="https://mcp.buildpulse.io/">
 <link rel="icon" href="https://buildpulse.io/icon.svg" type="image/svg+xml">
 <meta name="robots" content="index,follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BuildPulse">
 <meta property="og:title" content="BuildPulse MCP Server">
-<meta property="og:description" content="Flaky tests, CI failures, flakiness and coverage as MCP tools. Hosted at mcp.buildpulse.io — connect from Claude, ChatGPT, Cursor, VS Code, Windsurf, or Cline.">
+<meta property="og:description" content="Agent sandboxes, CI runners and test analytics as MCP tools. Hosted at mcp.buildpulse.io: connect from Claude, ChatGPT, Cursor, VS Code, Windsurf, or Cline.">
 <meta property="og:url" content="https://mcp.buildpulse.io/">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="BuildPulse MCP Server">
-<meta name="twitter:description" content="Flaky tests, CI failures, flakiness and coverage as MCP tools. Hosted at mcp.buildpulse.io.">
+<meta name="twitter:description" content="Agent sandboxes, CI runners and test analytics as MCP tools. Hosted at mcp.buildpulse.io.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "BuildPulse MCP Server",
   "alternateName": "@buildpulse/mcp",
-  "description": "Model Context Protocol server for BuildPulse: CI runner usage, cost and savings, runner activation status, flaky tests, recent CI failures, per-run test results, flakiness % and code-coverage % as read-only tools for AI agents.",
+  "description": "Model Context Protocol server for BuildPulse: agent sandboxes (create a Linux microVM, run commands, move files, snapshot, preview URLs), plus CI runner usage and cost, flaky tests, recent CI failures, per-run test results, flakiness % and code-coverage % as read-only tools for AI agents.",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Any",
   "url": "https://mcp.buildpulse.io/",
@@ -80,7 +80,8 @@
 <header>
   <p class="brand">BuildPulse</p>
   <h1>BuildPulse MCP Server</h1>
-  <p>A hosted <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server that puts BuildPulse inside your AI agent. BuildPulse provides faster, cheaper CI runners for GitHub Actions, CircleCI and Semaphore (about 2x faster at half the cost, 3,000 free minutes a month) with Test Intelligence built in. Twelve read-only tools cover runner usage, cost and savings, configured runner labels, runner activation status, flaky-test inventory, recent CI failures, per-run test results, flakiness % and code-coverage % for every organization and repository your token can see. Works with Claude, ChatGPT, Cursor, VS Code, Windsurf, Cline, and any MCP-aware client.</p>
+  <p>A hosted <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server that puts BuildPulse inside your AI agent: agent sandboxes, CI runners and test analytics. With an API token that has the <code>sandbox:write</code> scope, your agent can create a private Linux sandbox, run commands in it, move files, snapshot it and open a preview URL to a port.</p>
+  <p>BuildPulse also provides faster, cheaper CI runners for GitHub Actions, CircleCI and Semaphore (about 2x faster at half the cost, 3,000 free minutes a month) with Test Intelligence built in. Twelve read-only tools cover runner usage, cost and savings, configured runner labels, runner activation status, flaky-test inventory, recent CI failures, per-run test results, flakiness % and code-coverage % for every organization and repository your token can see. Works with Claude, ChatGPT, Cursor, VS Code, Windsurf, Cline, and any MCP-aware client.</p>
   <p class="endpoint">Endpoint: <code>https://mcp.buildpulse.io/mcp</code></p>
 </header>
 
@@ -140,11 +141,22 @@
   <li><code>get_repo_flakiness</code> — current flakiness % for a repository (last 14 days).</li>
   <li><code>get_repo_coverage</code> — current code-coverage % from the latest report.</li>
 </ul>
+<h3>Agent sandbox tools</h3>
+<p>Offered only to a <code>bp_</code> API token with the <code>sandbox:write</code> scope, in an organization with a payment card. A sandbox is a microVM (2 vCPU, 4 GiB memory, 20 GiB disk) from the BuildPulse CI runner image, at $0.0026 a minute billed per second; a paused sandbox costs nothing. Every sandbox the server creates is deleted after 60 minutes and paused at $0.25 of spend unless the agent asks for more. OAuth sign-ins get the read-only tools above.</p>
+<ul class="tools">
+  <li><code>create_sandbox</code>, <code>list_sandboxes</code>, <code>pause_sandbox</code>, <code>resume_sandbox</code>, <code>delete_sandbox</code>, <code>list_sandbox_regions</code>: create a sandbox (optionally in a region or from a snapshot) and manage it.</li>
+  <li><code>run_command</code>, <code>get_command_result</code>: run a shell command and get its exit code, stdout and stderr.</li>
+  <li><code>write_file</code>, <code>read_file</code>: move a file in or out.</li>
+  <li><code>create_snapshot</code>, <code>list_snapshots</code>, <code>get_snapshot</code>, <code>delete_snapshot</code>: snapshot disk, or disk and memory, and start new sandboxes from it.</li>
+  <li><code>create_preview_url</code>, <code>list_preview_urls</code>, <code>revoke_preview_url</code>: an HTTPS URL to a port inside the sandbox.</li>
+</ul>
 <p>Off by default: <code>run_in_job</code> runs a shell command inside a CI job that is running on BuildPulse runners, as the signed-in person, and returns its exit code and output. An organization owner has to turn it on in the organization settings first. It needs an OAuth sign-in (an API token cannot use it) and write access to the repository.</p>
 <p>Sessions with access to more than one organization pass <code>organization_id</code> on every repo-scoped call; the server never guesses which tenant you meant. Five guided prompts ship alongside: <code>estimate_runner_savings</code>, <code>triage_flaky_tests</code>, <code>ci_health_check</code>, <code>explain_test_failure</code>, <code>whats_red</code>.</p>
 
 <h2>Try asking</h2>
 <ul>
+  <li>“Clone this repo into a sandbox and run its test suite.”</li>
+  <li>“Start the dev server in a sandbox and give me a preview URL.”</li>
   <li>“Why is CI red on <code>web-client</code>? Show me the failing tests from the last run.”</li>
   <li>“Which tests in <code>platform-api</code> have been flakiest this week, and where do they fail?”</li>
   <li>“How well tested is <code>agents</code>? Give me flakiness and coverage.”</li>
@@ -164,7 +176,7 @@
 </ul>
 
 <footer>
-  <p>Read-only by design; see the <a href="https://github.com/BuildPulseLLC/buildpulse-mcp/blob/main/SECURITY.md">threat model</a>. Questions: <a href="mailto:support@buildpulse.io">support@buildpulse.io</a>. MIT licensed.</p>
+  <p>Read-only except the sandbox tools, which need a scoped token; see the <a href="https://github.com/BuildPulseLLC/buildpulse-mcp/blob/main/SECURITY.md">threat model</a>. Questions: <a href="mailto:support@buildpulse.io">support@buildpulse.io</a>. MIT licensed.</p>
 </footer>
 </main>
 </body>

@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.BuildPulseLLC/buildpulse-mcp",
   "title": "BuildPulse",
-  "description": "BuildPulse for AI agents: CI runner usage, cost and savings, plus flaky tests, failures, coverage.",
+  "description": "Agent sandboxes, CI runners and test analytics for AI agents: run code, CI cost, flaky tests.",
   "icons": [
     {
       "src": "https://buildpulse.io/icon.svg",
@@ -17,12 +17,12 @@
     "source": "github"
   },
   "websiteUrl": "https://platform.buildpulse.io/docs/mcp",
-  "version": "0.1.1",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@buildpulse/mcp",
-      "version": "0.1.1",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },

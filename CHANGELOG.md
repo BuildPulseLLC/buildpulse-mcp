@@ -6,6 +6,11 @@ Registry entry carry the same number.
 
 ## Unreleased
 
+- `check_ubuntu_26_readiness`: on 2027-01-12 the `bp-ubuntu-latest-*` runner
+  labels move from Ubuntu 24.04 to 26.04. The tool reports which GitHub
+  Actions jobs move and what in each is likely to break (red, yellow or
+  green), with the file, line and a one-line fix per finding, from
+  platform-api `GET /api/v1/runners/ubuntu-26-readiness`. Read-only.
 - Sandbox sizes: `create_sandbox` takes `size`, one of `x64-1x`, `x64-2x`
   (the default), `x64-4x`, `x64-8x`, `x64-16x` or `x64-32x` (1 to 32 vCPU,
   2 GiB of memory per vCPU, 20 GiB disk), at $0.0013 per vCPU-minute. The

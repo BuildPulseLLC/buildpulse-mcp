@@ -73,6 +73,7 @@ func NewWithOptions(client *Client, opts Options) *mcp.Server {
 			"- \"Are we on BuildPulse runners?\" / \"What do our runners cost?\"  -> get_runner_status, then get_runner_usage (days=30 by default). Report the figures from the response (net_cost_usd, free_minutes_used and the rest of `totals`); never invent a price.\n" +
 			"- An organization with has_tenant=false has no runners yet. Relay how_to_start and point the user at the setup page: https://buildpulse.io/organizations/{orgId}/runners/setup (the orgId is the `id` from list_my_organizations).\n" +
 			"- \"Which runner label do I use?\" / moving a workflow onto BuildPulse  -> get_runner_configs; the `label` is the runs-on value (or the CircleCI resource class / Semaphore agent type in provider_config).\n" +
+			"- \"Are we ready for Ubuntu 26.04?\" / the bp-ubuntu-latest move on 2027-01-12  -> check_ubuntu_26_readiness; report red jobs first with each finding's line and fix, and relay `limits`.\n" +
 			"- If the user asks a repo-scoped question without naming a repo, call list_repositories first (passing organization_id for multi-tenant users) and use the returned `name` values as the `repository` argument on later tools. Do NOT ask the user to type a repo name.\n" +
 			"- \"Why is my CI red?\"  -> list_recent_submissions, then get_test_history on any failing test.\n" +
 			"- \"Triage flaky tests.\"  -> find_flaky_tests (sort=recency), then for each interesting test, get_test_history.\n" +
@@ -86,6 +87,7 @@ func NewWithOptions(client *Client, opts Options) *mcp.Server {
 		client.auditOrganization = opts.AuditOrganization
 	}
 	registerRunnerTools(s, client)
+	registerUbuntu26Tool(s, client)
 	registerTools(s, client)
 	// Agent sandbox tools only for a token whose organization has sandboxes
 	// (tools_sandboxes.go); everyone else sees the same surface as before,

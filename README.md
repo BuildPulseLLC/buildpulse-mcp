@@ -219,7 +219,7 @@ org's `id` UUID, discoverable via `list_my_organizations`):
 - **Multi-org sessions** (`list_my_organizations` returns 2+ orgs) — you
   **must** pass `organization_id` on every org- or repo-scoped call
   (`get_runner_status`, `get_runner_usage`, `get_runner_configs`,
-  `list_repositories`, `find_flaky_tests`, `get_test_history`,
+  `check_ubuntu_26_readiness`, `list_repositories`, `find_flaky_tests`, `get_test_history`,
   `list_recent_submissions`, `get_submission_test_results`,
   `get_recent_failures`, `get_repo_flakiness`, `get_repo_coverage`). The
   org is **not** auto-selected — omitting it returns an error that lists
@@ -237,6 +237,7 @@ getting confusingly empty results.
 | `get_runner_status` | Whether the organization has activated BuildPulse runners, its billing mode, and when it has not, `how_to_start` (3,000 free minutes a month) with the setup URL. |
 | `get_runner_usage` | Runner jobs, billable minutes, cost before and after free minutes, p50/p90 job duration, queue wait, and the same minutes at each CI provider's own list price (GitHub larger runner, CircleCI resource class, Semaphore machine type, minute for minute) with `hosted_list_price_usd` and `savings_percent`, per size and provider; `days` 1-90 (default 30). The `pricing` block carries `rate_card` (GitHub Actions) and `vendor_rate_card` (CircleCI, Semaphore, with Semaphore's self-hosted fee). |
 | `get_runner_configs` | The runner sizes and `runs-on` labels (or CircleCI resource class / Semaphore agent type) the organization has configured. |
+| `check_ubuntu_26_readiness` | Which GitHub Actions jobs move from Ubuntu 24.04 to 26.04 when `bp-ubuntu-latest-*` does (2027-01-12), each red, yellow or green, with the file, line and a one-line fix per finding. Optional `repository` and `ref` re-check one repository at a branch. Read-only. |
 | `list_my_organizations` | Enumerate the organizations this token can access; get the `id` (UUID) to pass as `organization_id`. |
 | `list_repositories` | List repositories in an organization. |
 | `find_flaky_tests` | Search a repository's flaky test inventory; filter by tags, recency, free-text. |
@@ -270,7 +271,7 @@ sandboxes:
   organization and no other. To change the organization, or to take the
   access away, disconnect BuildPulse in the client and connect it again.
 
-Every other session gets the twelve read-only tools above and nothing else.
+Every other session gets the thirteen read-only tools above and nothing else.
 A sandbox is a private Linux
 microVM from the BuildPulse CI runner image, billed per second at $0.0013
 per vCPU-minute. A paused sandbox is not billed.
@@ -315,7 +316,7 @@ $0.25 lasts about 96 minutes on `x64-2x` and about 6 on `x64-32x`.
 
 `run_in_job` runs one shell command inside a CI job that is running on
 BuildPulse runners and returns its exit code, stdout and stderr, so an agent
-can look at a job while it runs. It is not one of the twelve tools above and
+can look at a job while it runs. It is not one of the thirteen tools above and
 it is off by default. It works only when all of this is true:
 
 1. An organization owner or admin has turned it on. In the BuildPulse
@@ -384,7 +385,7 @@ state into context without a tool call:
 | `BUILDPULSE_SANDBOX_TOOLS` | no | unset. `off` never offers the [agent sandbox tools](#agent-sandbox-tools) (stdio). |
 | `MCP_SANDBOX_TOOLS` | no | unset. `off` never offers the agent sandbox tools (hosted server). |
 | `MCP_SANDBOX_TOOLS_OAUTH` | no | unset. `true` offers the sandbox choice on the consent screen to OAuth sessions from general MCP clients (hosted server). |
-| `MCP_SANDBOX_TOOLS_CHATGPT` | no | unset. `true` offers the same choice to OAuth sessions from ChatGPT (hosted server). Unset, ChatGPT sessions keep the twelve read-only tools whatever the switch above says. |
+| `MCP_SANDBOX_TOOLS_CHATGPT` | no | unset. `true` offers the same choice to OAuth sessions from ChatGPT (hosted server). Unset, ChatGPT sessions keep the thirteen read-only tools whatever the switch above says. |
 | `MCP_JOB_EXEC_TOOL` | no | unset. `on` offers [`run_in_job`](#run_in_job-off-by-default) to OAuth sessions and makes the OAuth issuer advertise and grant the `buildpulse.jobs.exec` scope (hosted server). Unset, neither the tool nor the scope exists. |
 
 The **hosted** server (`mcp-remote`) will refuse to start unless

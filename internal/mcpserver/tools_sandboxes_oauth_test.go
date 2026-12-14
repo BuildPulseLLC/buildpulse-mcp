@@ -41,7 +41,7 @@ func oauthSandboxSession(t *testing.T, answer func(c sbxCall) (int, string)) (to
 }
 
 // Everything an OAuth session with sandboxes reads at initialize and
-// tools/list (the twelve read-only tools, the sandbox tools and the
+// tools/list (the thirteen read-only tools, the sandbox tools and the
 // instructions) passes the same no-comparison rule as the read-only surface,
 // and the instructions do not change: nothing about sandboxes is added to the
 // text every session reads.

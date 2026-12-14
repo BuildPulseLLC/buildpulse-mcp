@@ -96,7 +96,7 @@ var sandboxToolNames = []string{"create_sandbox", "run_command", "get_command_re
 	"get_command_output", "kill_command", "list_processes", "restart_sandbox", "list_sandbox_sizes"}
 
 // baseTools is what every session is offered: the read-only tools.
-const baseTools = 12
+const baseTools = 13
 
 func toolNames(t *testing.T, cs *mcp.ClientSession) map[string]*mcp.Tool {
 	t.Helper()

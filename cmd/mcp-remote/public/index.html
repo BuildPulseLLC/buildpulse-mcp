@@ -81,7 +81,7 @@
   <p class="brand">BuildPulse</p>
   <h1>BuildPulse MCP Server</h1>
   <p>A hosted <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server that puts BuildPulse inside your AI agent: agent sandboxes, CI runners and test analytics. With an API token that has the <code>sandbox:write</code> scope, your agent can create a private Linux sandbox, run commands in it, move files, snapshot it and open a preview URL to a port.</p>
-  <p>BuildPulse also provides faster, cheaper CI runners for GitHub Actions, CircleCI and Semaphore (about 2x faster at half the cost, 3,000 free minutes a month) with Test Intelligence built in. Twelve read-only tools cover runner usage, cost and savings, configured runner labels, runner activation status, flaky-test inventory, recent CI failures, per-run test results, flakiness % and code-coverage % for every organization and repository your token can see. Works with Claude, ChatGPT, Cursor, VS Code, Windsurf, Cline, and any MCP-aware client.</p>
+  <p>BuildPulse also provides faster, cheaper CI runners for GitHub Actions, CircleCI and Semaphore (about 2x faster at half the cost, 3,000 free minutes a month) with Test Intelligence built in. Thirteen read-only tools cover runner usage, cost and savings, configured runner labels, runner activation status, an Ubuntu 26.04 readiness check, flaky-test inventory, recent CI failures, per-run test results, flakiness % and code-coverage % for every organization and repository your token can see. Works with Claude, ChatGPT, Cursor, VS Code, Windsurf, Cline, and any MCP-aware client.</p>
   <p class="endpoint">Endpoint: <code>https://mcp.buildpulse.io/mcp</code></p>
 </header>
 
@@ -131,6 +131,7 @@
   <li><code>get_runner_status</code>: whether the organization has activated BuildPulse runners, its billing mode, and when it has not, how to start (3,000 free minutes a month) with the setup URL.</li>
   <li><code>get_runner_usage</code>: runner jobs, minutes, cost before and after free minutes, p50/p90 job duration, queue wait, and the same minutes at each CI provider's own list price (GitHub larger runner, CircleCI resource class, Semaphore machine type, minute for minute) with the savings percentage, per size and provider (1 to 90 days, default 30).</li>
   <li><code>get_runner_configs</code>: the runner sizes and <code>runs-on</code> labels the organization has configured.</li>
+  <li><code>check_ubuntu_26_readiness</code>: which jobs move from Ubuntu 24.04 to 26.04 when <code>bp-ubuntu-latest-*</code> does on January 12, 2027, and what in each is likely to break, with a one-line fix per finding.</li>
   <li><code>list_my_organizations</code> — every organization the token can access; returns the <code>id</code> to pass as <code>organization_id</code>.</li>
   <li><code>list_repositories</code> — repositories BuildPulse monitors for an organization.</li>
   <li><code>find_flaky_tests</code> — a repository's flaky-test inventory over the last 14 days, by disruptiveness or recency.</li>

@@ -66,9 +66,13 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
+        # -X sets mcpserver.Version (serverInfo.version and the User-Agent)
+        # to the tag's version. Without it every released binary said
+        # 0.0.0-dev.
         run: |
           out="buildpulse-mcp${{ matrix.ext }}"
-          go build -trimpath -ldflags="-s -w" -o "$out" ./cmd/mcp
+          version="${GITHUB_REF_NAME#mcp-v}"
+          go build -trimpath -ldflags="-s -w -X github.com/BuildPulseLLC/buildpulse-mcp/internal/mcpserver.Version=${version}" -o "$out" ./cmd/mcp
           gzip -9 -c "$out" > "buildpulse-mcp-${{ matrix.target }}.gz"
           sha256sum "buildpulse-mcp-${{ matrix.target }}.gz" > "buildpulse-mcp-${{ matrix.target }}.gz.sha256" || \
             shasum -a 256 "buildpulse-mcp-${{ matrix.target }}.gz" > "buildpulse-mcp-${{ matrix.target }}.gz.sha256"

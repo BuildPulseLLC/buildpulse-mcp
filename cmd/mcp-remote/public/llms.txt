@@ -1,8 +1,8 @@
 # BuildPulse MCP Server
 
-> Model Context Protocol server for BuildPulse. BuildPulse provides faster, cheaper CI runners for GitHub Actions, CircleCI and Semaphore (about 2x faster at half the cost, 3,000 free minutes a month, no card) with Test Intelligence built in: flaky-test detection, coverage and CI metrics. Twelve read-only tools: runner usage, cost and savings versus each CI provider's own list price, configured runner labels, runner activation status, plus flaky tests, recent CI failures, per-run test results, flakiness % and code-coverage % for a repository. Callable from Claude, ChatGPT, Cursor, VS Code, Windsurf, Cline, and any MCP-aware agent.
+> Model Context Protocol server for BuildPulse: agent sandboxes, CI runners and test analytics for AI agents. With an API token that has the `sandbox:write` scope, an agent can create a private Linux sandbox (a microVM with 2 vCPU, 4 GiB memory and a 20 GiB disk, from the BuildPulse CI runner image), run commands in it, move files, snapshot it and open a preview URL to a port, at $0.0026 a minute billed per second. BuildPulse also provides faster, cheaper CI runners for GitHub Actions, CircleCI and Semaphore (about 2x faster at half the cost, 3,000 free minutes a month, no card) with Test Intelligence built in: flaky-test detection, coverage and CI metrics. Twelve read-only tools: runner usage, cost and savings versus each CI provider's own list price, configured runner labels, runner activation status, plus flaky tests, recent CI failures, per-run test results, flakiness % and code-coverage % for a repository. Callable from Claude, ChatGPT, Cursor, VS Code, Windsurf, Cline, and any MCP-aware agent.
 
-The server is hosted at `https://mcp.buildpulse.io/mcp` (Streamable HTTP) and published to npm as `@buildpulse/mcp` (stdio). Both transports expose the same twelve tools, five prompts, and two resource templates. An organization that has not activated runners can be pointed at `https://buildpulse.io/organizations/{orgId}/runners/setup`. Authentication is a BuildPulse API token (`bp_<64-hex>`; legacy 40-hex tokens also work) sent as `Authorization: Bearer <token>`, or OAuth 2.1 with PKCE and dynamic client registration for hosted clients. Every tool is read-only and scoped to the organizations the token can access.
+The server is hosted at `https://mcp.buildpulse.io/mcp` (Streamable HTTP) and published to npm as `@buildpulse/mcp` (stdio). Both transports expose the same twelve tools, five prompts, and two resource templates. An organization that has not activated runners can be pointed at `https://buildpulse.io/organizations/{orgId}/runners/setup`. Authentication is a BuildPulse API token (`bp_<64-hex>`; legacy 40-hex tokens also work) sent as `Authorization: Bearer <token>`, or OAuth 2.1 with PKCE and dynamic client registration for hosted clients. Every tool except the agent sandbox tools is read-only, and every tool is scoped to the organizations the token can access.
 
 ## Connect
 
@@ -27,7 +27,16 @@ The server is hosted at `https://mcp.buildpulse.io/mcp` (Streamable HTTP) and pu
 - get_repo_flakiness: current flakiness % for a repository (last 14 days).
 - get_repo_coverage: current code-coverage % from the latest report.
 
-Off by default, and not one of the twelve tools above:
+Agent sandbox tools, offered only to a `bp_` API token with the `sandbox:write` scope in an organization with a payment card (OAuth sessions get the twelve tools above). Every sandbox created here is deleted after `timeout_minutes` (default 60, at most 1440) and paused at `max_cost_usd` (default 0.25, at most 25); an idle sandbox pauses after 15 minutes, and a paused sandbox is not billed:
+
+- create_sandbox: create a sandbox; optional `name`, `timeout_minutes`, `max_cost_usd`, `region` and `snapshot_id`.
+- run_command, get_command_result: run a shell command and get `exit_code`, `stdout` and `stderr`; a command longer than 2 minutes comes back `running` with a `command_id`.
+- write_file, read_file: move a file in or out (text, or base64).
+- list_sandboxes, pause_sandbox, resume_sandbox, delete_sandbox, list_sandbox_regions: manage sandboxes and pick a region.
+- create_snapshot, list_snapshots, get_snapshot, delete_snapshot: snapshot disk and memory (or disk only) and start new sandboxes from it.
+- create_preview_url, list_preview_urls, revoke_preview_url: an HTTPS URL to a port in the sandbox, signed by default.
+
+Off by default, and not one of the tools above:
 
 - run_in_job: run one shell command inside a CI job that is running on BuildPulse runners, as the signed-in person; returns `exit_code`, `stdout`, `stderr`, `truncated` and `timed_out` (each output stream capped at 24,000 characters; `timeout_seconds` 1 to 300, default 60). An organization owner has to turn it on in the organization settings first. It needs an OAuth sign-in with the permission "Run commands inside your running CI jobs, as you" (an API token cannot use it, and it is not available over stdio) and write access to the repository.
 

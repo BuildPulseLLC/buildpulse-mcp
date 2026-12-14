@@ -14,15 +14,18 @@
 name: buildpulse
 displayName: BuildPulse
 description: |
-  BuildPulse provides faster, cheaper CI runners for GitHub Actions,
-  CircleCI and Semaphore (about 2x faster at half the cost, 3,000 free
-  minutes a month) with Test Intelligence built in. This server puts
-  runner usage, cost and savings, configured runner labels, flaky
-  tests, CI run history and coverage directly inside Claude, Cursor,
-  ChatGPT, and any MCP-aware agent. Twelve intent-shaped, read-only
-  tools, five guided prompts (including estimate_runner_savings), and
-  two resource templates for repo state. Also hosted at
-  https://mcp.buildpulse.io/mcp (Streamable HTTP, Bearer token or OAuth).
+  Agent sandboxes, CI runners and test analytics for AI agents. With an
+  API token that has the sandbox:write scope, your agent can create a
+  private Linux microVM (2 vCPU, 4 GiB, 20 GiB disk), run commands in
+  it, read and write files, snapshot it and open a preview URL to a
+  port: 17 sandbox tools, $0.0026 a minute billed per second, and every
+  sandbox the server creates is deleted after 60 minutes and paused at
+  $0.25 of spend unless the agent asks for more. Twelve read-only tools
+  cover BuildPulse CI runner usage, cost and configured labels (GitHub
+  Actions, CircleCI, Semaphore; 3,000 free minutes a month) and flaky
+  tests, CI run history, failures and coverage. Five guided prompts and
+  two resource templates. Also hosted at https://mcp.buildpulse.io/mcp
+  (Streamable HTTP, Bearer token or OAuth).
 homepage: https://platform.buildpulse.io/docs/mcp
 license: MIT
 authors:
@@ -69,10 +72,15 @@ configSchema:
 # categories.
 categories:
   - developer-tools
+  - code-execution
   - testing
   - ci-cd
   - observability
 keywords:
+  - sandbox
+  - agent-sandbox
+  - code-execution
+  - microvm
   - ci
   - ci-runners
   - github-actions

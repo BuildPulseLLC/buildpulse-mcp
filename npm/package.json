@@ -1,10 +1,14 @@
 {
   "name": "@buildpulse/mcp",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "mcpName": "io.github.BuildPulseLLC/buildpulse-mcp",
-  "description": "BuildPulse Model Context Protocol server: CI runner usage, cost and savings (2x faster, half the cost, 3,000 free minutes a month) plus Test Intelligence (flaky tests, coverage, CI run history) as agent-callable tools.",
+  "description": "BuildPulse MCP server: agent sandboxes (Linux microVMs your agent creates, runs commands in, snapshots and previews), CI runner usage and cost, and Test Intelligence (flaky tests, coverage, CI run history) as agent-callable tools.",
   "keywords": [
     "mcp",
+    "sandbox",
+    "agent-sandbox",
+    "code-execution",
+    "microvm",
     "model-context-protocol",
     "buildpulse",
     "ci",

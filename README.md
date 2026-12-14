@@ -2,13 +2,21 @@
 
 <a href="https://buildpulse.io/mcp?ref=github-badge"><img src=".github/runs-on-buildpulse-compact.svg" alt="Runs on BuildPulse" height="28"></a>
 
-> Model Context Protocol server for [BuildPulse](https://buildpulse.io):
-> faster, cheaper CI runners for GitHub Actions, CircleCI and Semaphore,
-> with Test Intelligence built in. Read runner usage, cost and savings,
-> find out whether an organization is on BuildPulse runners yet, and
-> surface flaky tests, CI run history, failures and coverage in Claude,
-> Cursor, ChatGPT, Cline, Windsurf, Continue, Zed, VS Code Copilot, and
-> any other MCP-aware AI agent.
+> Agent sandboxes, CI runners and test analytics for AI agents, from
+> [BuildPulse](https://buildpulse.io). Your agent can create a private
+> Linux sandbox, run commands in it, move files, snapshot it and open a
+> preview URL to a port. It can also read your CI runner usage and cost,
+> and your flaky tests, CI failures and coverage. Works in Claude Code,
+> Cursor, ChatGPT, Claude.ai, Cline, Windsurf, Continue, Zed, VS Code
+> Copilot, and any other MCP client.
+
+A sandbox is a microVM with 2 vCPU, 4 GiB of memory and a 20 GiB disk,
+built from the same image as BuildPulse CI runners. It costs $0.0026 a
+minute, billed per second, and a paused sandbox costs nothing. Every
+sandbox the MCP server creates is deleted after 60 minutes and paused at
+$0.25 of spend unless the agent asks for more. The sandbox tools need an
+API token with the `sandbox:write` scope; see
+[Agent sandbox tools](#agent-sandbox-tools).
 
 BuildPulse runners finish jobs about twice as fast at half the cost of
 the provider's hosted runners ($0.004 a minute on x64 2 vCPU). Every
@@ -22,6 +30,7 @@ the `estimate_runner_savings` prompt works out what they would save.
 [![npm downloads](https://img.shields.io/npm/dm/@buildpulse/mcp.svg)](https://www.npmjs.com/package/@buildpulse/mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.BuildPulseLLC%2Fbuildpulse--mcp-3e82f7)](https://registry.modelcontextprotocol.io/v0/servers?search=buildpulse)
+[![BuildPulseLLC/buildpulse-mcp MCP server](https://glama.ai/mcp/servers/BuildPulseLLC/buildpulse-mcp/badges/score.svg)](https://glama.ai/mcp/servers/BuildPulseLLC/buildpulse-mcp)
 [![Install on Smithery](https://img.shields.io/badge/Install-Smithery-blueviolet)](https://smithery.ai)
 [![Docs](https://img.shields.io/badge/Docs-platform.buildpulse.io%2Fdocs%2Fmcp-3e82f7)](https://platform.buildpulse.io/docs/mcp)
 
@@ -47,10 +56,15 @@ BUILDPULSE_TOKEN=bp_... npx -y @buildpulse/mcp
 ```
 
 See [Authentication](#authentication) for where tokens come from and
-when you need one.
+when you need one. Hosted sign-in gives the read-only tools; the
+sandbox tools need an API token with the `sandbox:write` scope, over
+stdio or as a Bearer header on the hosted URL.
 
 ## Try asking
 
+- "Clone this repo into a sandbox and run its test suite."
+- "Start the dev server in a sandbox and give me a preview URL."
+- "Snapshot the sandbox once dependencies are installed, so the next run starts from there."
 - "Are we on BuildPulse runners yet? What would they save us?"
 - "What did our runners cost last month, and how does that compare to our CI provider's own list price?"
 - "Which BuildPulse runner labels can I use in this workflow?"
@@ -245,7 +259,8 @@ use in their MCP responses.
 
 These tools are offered only to a `bp_` API token that carries the
 `sandbox:write` scope, in an organization that has BuildPulse agent
-sandboxes. Every other session, including every OAuth session, gets the
+sandboxes (any organization with a payment card; add one from the
+Sandboxes page in the app). Every other session, including every OAuth session, gets the
 twelve read-only tools above and nothing else. A sandbox is a private Linux
 microVM (2 vCPU, 4 GiB memory, 20 GiB disk) from the BuildPulse CI runner
 image, billed per second at $0.0013 per vCPU-minute ($0.0026 a minute).

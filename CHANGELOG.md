@@ -4,8 +4,15 @@ All notable changes to the BuildPulse MCP server. Versions are the
 `mcp-vX.Y.Z` git tags; the npm package `@buildpulse/mcp` and the MCP
 Registry entry carry the same number.
 
-## Unreleased (`main` since `mcp-v0.2.1`)
+## mcp-v0.3.0 (2026-12-14)
 
+- README, npm description, `server.json`, `smithery.yaml`, the hosted
+  landing page and `llms.txt` lead with agent sandboxes. The MCP Registry
+  description is now "Agent sandboxes, CI runners and test analytics for
+  AI agents: run code, CI cost, flaky tests."
+- Released stdio binaries report their real version in `serverInfo` and
+  the User-Agent. Every earlier release said `0.0.0-dev`, because
+  `release.yml` never set `mcpserver.Version`.
 - Agent sandbox tools, offered only to a `bp_` API token with the
   `sandbox:write` scope in an organization that has BuildPulse agent
   sandboxes: `create_sandbox` (with `region` and `snapshot_id`),

@@ -92,7 +92,8 @@ var sandboxToolNames = []string{"create_sandbox", "run_command", "get_command_re
 	"list_sandboxes", "pause_sandbox", "resume_sandbox", "delete_sandbox",
 	"list_sandbox_regions",
 	"create_snapshot", "list_snapshots", "get_snapshot", "delete_snapshot",
-	"create_preview_url", "list_preview_urls", "revoke_preview_url"}
+	"create_preview_url", "list_preview_urls", "revoke_preview_url",
+	"get_command_output", "kill_command", "list_processes", "restart_sandbox", "list_sandbox_sizes"}
 
 // baseTools is what every session is offered: the read-only tools.
 const baseTools = 12

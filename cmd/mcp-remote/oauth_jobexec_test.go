@@ -456,12 +456,19 @@ func TestJobExecSwitchFromEnv(t *testing.T) {
 			t.Errorf("MCP_JOB_EXEC_TOOL=%q: tool options %+v", value, got)
 		}
 	}
-	// The sandbox switches are read as before.
+	// The sandbox switches are read alongside it (sandbox_grant.go): the off
+	// switch closes every OAuth surface too.
 	got := toolOptionsFromEnv(func(k string) string {
 		return map[string]string{"MCP_SANDBOX_TOOLS": "off", "MCP_SANDBOX_TOOLS_OAUTH": "true", "MCP_JOB_EXEC_TOOL": "on"}[k]
 	})
-	if got != (mcpserver.Options{SandboxToolsOff: true, SandboxToolsForOAuthSessions: true, JobExecTool: true}) {
+	if got != (mcpserver.Options{SandboxToolsOff: true, SandboxToolsForOAuthSessions: false, JobExecTool: true}) {
 		t.Errorf("all switches: %+v", got)
+	}
+	got = toolOptionsFromEnv(func(k string) string {
+		return map[string]string{"MCP_SANDBOX_TOOLS_OAUTH": "true", "MCP_JOB_EXEC_TOOL": "on"}[k]
+	})
+	if got != (mcpserver.Options{SandboxToolsForOAuthSessions: true, JobExecTool: true}) {
+		t.Errorf("OAuth and job exec switches: %+v", got)
 	}
 	// newOAuthServer reads the same switch.
 	saved := getenv

@@ -4,6 +4,25 @@ All notable changes to the BuildPulse MCP server. Versions are the
 `mcp-vX.Y.Z` git tags; the npm package `@buildpulse/mcp` and the MCP
 Registry entry carry the same number.
 
+## Unreleased
+
+- Agent sandbox tools for OAuth sessions (hosted server). The consent screen
+  gains an optional choice, shown only to an owner or admin: "No sandboxes.
+  Read access only." (the default) or "Allow sandboxes, charged to
+  <organization>". It says that sandboxes cost money and states the caps. A
+  session whose user made the choice is offered the sandbox tools for that
+  one organization; every other session keeps the twelve read-only tools.
+  One switch per client surface: `MCP_SANDBOX_TOOLS_OAUTH=true` for general
+  MCP clients, `MCP_SANDBOX_TOOLS_CHATGPT=true` for ChatGPT, which stays
+  read-only until it is set.
+- Sandbox tool hints: `create_sandbox` and `resume_sandbox` say in their
+  title and first words that they cost money and carry
+  `_meta["io.buildpulse/billing"]`; `run_command` and `write_file` now declare
+  `destructiveHint` (they can remove or replace files inside the sandbox).
+- Sandbox errors about the organization's account (no payment card, a failed
+  payment, billing not set up) now say what a person does next and that
+  nothing was charged.
+
 ## mcp-v0.3.0 (2026-12-14)
 
 - README, npm description, `server.json`, `smithery.yaml`, the hosted

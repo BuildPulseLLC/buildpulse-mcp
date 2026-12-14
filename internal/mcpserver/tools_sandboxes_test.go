@@ -336,3 +336,21 @@ func TestSandboxToolTextMakesNoComparativeClaims(t *testing.T) {
 		}
 	}
 }
+
+// A deleted sandbox is not offered a resume, and an unknown command id says
+// so (synthetic suite, 2026-12-14: both read as a paused sandbox, or a
+// missing one).
+func TestSandboxErrorDeletedAndUnknownCommand(t *testing.T) {
+	deleted := (&SandboxError{Status: 409, Msg: "the sandbox was deleted; create a new one", Reason: "deleted"}).Error()
+	if strings.Contains(deleted, "resume_sandbox first") || !strings.Contains(deleted, "create_sandbox") {
+		t.Fatalf("deleted: %s", deleted)
+	}
+	cmd := (&SandboxError{Status: 404, Msg: "command not found in this sandbox", Reason: "command_not_found"}).Error()
+	if !strings.Contains(cmd, "command not found") || !strings.Contains(cmd, "run_command") {
+		t.Fatalf("command: %s", cmd)
+	}
+	paused := (&SandboxError{Status: 409, Msg: "sandbox is not in a state that allows this", Reason: "paused"}).Error()
+	if !strings.Contains(paused, "resume_sandbox") {
+		t.Fatalf("paused lost its hint: %s", paused)
+	}
+}

@@ -58,6 +58,10 @@ type Options struct {
 	// hosted server sets it with MCP_JOB_EXEC_TOOL=on. Even when set, a bp_
 	// API token is never listed the tool.
 	JobExecTool bool
+	// Ubuntu26FixTool lists open_ubuntu_26_fix_pr, which opens a pull request
+	// in a customer repository (tools_ubuntu26_fix.go). Stdio: on unless
+	// BUILDPULSE_UBUNTU26_FIX_TOOL=off. Hosted: MCP_UBUNTU26_FIX_TOOL=on.
+	Ubuntu26FixTool bool
 }
 
 // NewWithOptions is New with the switches in Options (tools_sandboxes.go).
@@ -88,6 +92,9 @@ func NewWithOptions(client *Client, opts Options) *mcp.Server {
 	}
 	registerRunnerTools(s, client)
 	registerUbuntu26Tool(s, client)
+	if opts.Ubuntu26FixTool {
+		registerUbuntu26FixTool(s, client)
+	}
 	registerTools(s, client)
 	// Agent sandbox tools only for a token whose organization has sandboxes
 	// (tools_sandboxes.go); everyone else sees the same surface as before,

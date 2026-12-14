@@ -6,6 +6,11 @@ Registry entry carry the same number.
 
 ## Unreleased
 
+- `open_ubuntu_26_fix_pr`: the `check_ubuntu_26_readiness` fixes as one pull
+  request in one repository. Preview first (diff, per-job actions, fingerprint,
+  nothing written); opened only with `confirm: true` and that fingerprint, as
+  the branch `buildpulse/ubuntu-26-04` by the GitHub App. Stdio lists it unless
+  `BUILDPULSE_UBUNTU26_FIX_TOOL=off`; hosted only with `MCP_UBUNTU26_FIX_TOOL=on`.
 - `check_ubuntu_26_readiness`: on 2027-01-12 the `bp-ubuntu-latest-*` runner
   labels move from Ubuntu 24.04 to 26.04. The tool reports which GitHub
   Actions jobs move and what in each is likely to break (red, yellow or

@@ -322,6 +322,9 @@ func sandboxToolOptions(p sandboxPolicy) mcpserver.Options {
 func toolOptionsFromEnv(getenv func(string) string) mcpserver.Options {
 	o := sandboxToolOptions(sandboxPolicyFromEnv(getenv))
 	o.JobExecTool = jobExecOn(getenv)
+	// open_ubuntu_26_fix_pr writes to customer repositories: hosted only
+	// when the operator turns it on.
+	o.Ubuntu26FixTool = strings.EqualFold(strings.TrimSpace(getenv("MCP_UBUNTU26_FIX_TOOL")), "on")
 	return o
 }
 

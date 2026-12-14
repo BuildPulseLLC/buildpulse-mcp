@@ -72,6 +72,7 @@ func TestLandingPage(t *testing.T) {
 		"get_runner_status",
 		"get_runner_usage",
 		"get_runner_configs",
+		"check_ubuntu_26_readiness",
 		"list_my_organizations",
 		"list_repositories",
 		"find_flaky_tests",

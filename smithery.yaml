@@ -20,7 +20,7 @@ description: |
   it, read and write files, snapshot it and open a preview URL to a
   port: 17 sandbox tools, $0.0026 a minute billed per second, and every
   sandbox the server creates is deleted after 60 minutes and paused at
-  $0.25 of spend unless the agent asks for more. Twelve read-only tools
+  $0.25 of spend unless the agent asks for more. Thirteen read-only tools
   cover BuildPulse CI runner usage, cost and configured labels (GitHub
   Actions, CircleCI, Semaphore; 3,000 free minutes a month) and flaky
   tests, CI run history, failures and coverage. Five guided prompts and

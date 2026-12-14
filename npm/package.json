@@ -1,6 +1,6 @@
 {
   "name": "@buildpulse/mcp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "mcpName": "io.github.BuildPulseLLC/buildpulse-mcp",
   "description": "BuildPulse MCP server: agent sandboxes (Linux microVMs your agent creates, runs commands in, snapshots and previews), CI runner usage and cost, and Test Intelligence (flaky tests, coverage, CI run history) as agent-callable tools.",
   "keywords": [

@@ -30,6 +30,7 @@ the `estimate_runner_savings` prompt works out what they would save.
 [![npm downloads](https://img.shields.io/npm/dm/@buildpulse/mcp.svg)](https://www.npmjs.com/package/@buildpulse/mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.BuildPulseLLC%2Fbuildpulse--mcp-3e82f7)](https://registry.modelcontextprotocol.io/v0/servers?search=buildpulse)
+[![BuildPulseLLC/buildpulse-mcp MCP server](https://glama.ai/mcp/servers/BuildPulseLLC/buildpulse-mcp/badges/score.svg)](https://glama.ai/mcp/servers/BuildPulseLLC/buildpulse-mcp)
 [![Install on Smithery](https://img.shields.io/badge/Install-Smithery-blueviolet)](https://smithery.ai)
 [![Docs](https://img.shields.io/badge/Docs-platform.buildpulse.io%2Fdocs%2Fmcp-3e82f7)](https://platform.buildpulse.io/docs/mcp)
 

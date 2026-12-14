@@ -142,10 +142,12 @@
   <li><code>get_repo_coverage</code> — current code-coverage % from the latest report.</li>
 </ul>
 <h3>Agent sandbox tools</h3>
-<p>Offered only to a <code>bp_</code> API token with the <code>sandbox:write</code> scope, in an organization with a payment card. A sandbox is a microVM (2 vCPU, 4 GiB memory, 20 GiB disk) from the BuildPulse CI runner image, at $0.0026 a minute billed per second; a paused sandbox costs nothing. Every sandbox the server creates is deleted after 60 minutes and paused at $0.25 of spend unless the agent asks for more. OAuth sign-ins get the read-only tools above.</p>
+<p>Offered only to a <code>bp_</code> API token with the <code>sandbox:write</code> scope, in an organization with a payment card. A sandbox is a microVM (1 to 32 vCPU, 2 GiB memory per vCPU, 20 GiB disk; 2 vCPU by default) from the BuildPulse CI runner image, at $0.0013 per vCPU-minute billed per second; a paused sandbox costs nothing. Every sandbox the server creates is deleted after 60 minutes and paused at $0.25 of spend unless the agent asks for more. OAuth sign-ins get the read-only tools above.</p>
 <ul class="tools">
   <li><code>create_sandbox</code>, <code>list_sandboxes</code>, <code>pause_sandbox</code>, <code>resume_sandbox</code>, <code>delete_sandbox</code>, <code>list_sandbox_regions</code>: create a sandbox (optionally in a region or from a snapshot) and manage it.</li>
-  <li><code>run_command</code>, <code>get_command_result</code>: run a shell command and get its exit code, stdout and stderr.</li>
+  <li><code>run_command</code>, <code>get_command_result</code>: run a shell command and get its exit code, stdout and stderr, or start it in the background.</li>
+  <li><code>get_command_output</code>, <code>kill_command</code>, <code>list_processes</code>, <code>restart_sandbox</code>: read a running command's output as it comes, stop it, list what is running, restart the sandbox.</li>
+  <li><code>list_sandbox_sizes</code>: sizes from 1 to 32 vCPU, at $0.0013 per vCPU-minute.</li>
   <li><code>write_file</code>, <code>read_file</code>: move a file in or out.</li>
   <li><code>create_snapshot</code>, <code>list_snapshots</code>, <code>get_snapshot</code>, <code>delete_snapshot</code>: snapshot disk, or disk and memory, and start new sandboxes from it.</li>
   <li><code>create_preview_url</code>, <code>list_preview_urls</code>, <code>revoke_preview_url</code>: an HTTPS URL to a port inside the sandbox.</li>

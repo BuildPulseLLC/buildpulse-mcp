@@ -6,6 +6,32 @@ Registry entry carry the same number.
 
 ## Unreleased
 
+- Sandbox sizes: `create_sandbox` takes `size`, one of `x64-1x`, `x64-2x`
+  (the default), `x64-4x`, `x64-8x`, `x64-16x` or `x64-32x` (1 to 32 vCPU,
+  2 GiB of memory per vCPU, 20 GiB disk), at $0.0013 per vCPU-minute. The
+  description lists each size's price and says how long the default spend
+  cap lasts on the largest one. New `list_sandbox_sizes` (optional `region`)
+  lists the sizes a region offers with their prices.
+- Background commands: `run_command` takes `background: true`, which starts
+  the command and returns its `command_id` at once. A background command has
+  no time limit unless `timeout_seconds` is set (at most 86400).
+- New `get_command_output` reads a command's output while it runs. It takes
+  a `cursor` from the previous answer as `after` and waits up to
+  `wait_seconds` (0 to 25, default 10) for new output, returning as soon as
+  some arrives. It reads the Platform API's output stream for that long and
+  closes it, so each call is a plain request and response. The answer says
+  `done` with the exit code once the command has finished, and `more` when
+  it stopped at the 64 KB per-call limit.
+- New `kill_command` (signal `KILL` by default, or `TERM`, `INT`, `HUP`,
+  `QUIT`, `USR1`, `USR2`), `list_processes` (running commands; `all` adds
+  the ones that finished in the last 24 hours) and `restart_sandbox` (boots
+  a ready sandbox again from its disk; files are kept, processes are not).
+  `kill_command` and `restart_sandbox` declare `destructiveHint`.
+- Errors for an unknown size, a size a region does not offer, an unknown
+  signal, and a sandbox too old for background commands say what to do next.
+- Needs the Platform API's sandbox sizes, background exec, command list,
+  output stream, kill and restart routes.
+
 - Agent sandbox tools for OAuth sessions (hosted server). The consent screen
   gains an optional choice, shown only to an owner or admin: "No sandboxes.
   Read access only." (the default) or "Allow sandboxes, charged to

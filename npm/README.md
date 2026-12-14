@@ -9,10 +9,12 @@ Agent sandboxes, CI runners and test analytics for AI agents, from
 [BuildPulse](https://buildpulse.io).
 
 With an API token that has the `sandbox:write` scope, your agent gets
-17 sandbox tools: create a private Linux microVM (2 vCPU, 4 GiB, 20 GiB
-disk, the BuildPulse CI runner image), run commands, read and write
-files, pause, resume, snapshot, and open a preview URL to a port. A
-sandbox costs $0.0026 a minute, billed per second; every sandbox the
+22 sandbox tools: create a private Linux microVM (1 to 32 vCPU, 2 GiB
+of memory per vCPU, 20 GiB disk, the BuildPulse CI runner image), run
+commands in the foreground or the background and read their output as
+it comes, read and write files, pause, resume, restart, snapshot, and
+open a preview URL to a port. A sandbox costs $0.0013 per vCPU-minute
+($0.0026 a minute for the default 2 vCPU), billed per second; every sandbox the
 server creates is deleted after 60 minutes and paused at $0.25 of spend
 unless the agent asks for more.
 

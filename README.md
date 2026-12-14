@@ -238,6 +238,7 @@ getting confusingly empty results.
 | `get_runner_usage` | Runner jobs, billable minutes, cost before and after free minutes, p50/p90 job duration, queue wait, and the same minutes at each CI provider's own list price (GitHub larger runner, CircleCI resource class, Semaphore machine type, minute for minute) with `hosted_list_price_usd` and `savings_percent`, per size and provider; `days` 1-90 (default 30). The `pricing` block carries `rate_card` (GitHub Actions) and `vendor_rate_card` (CircleCI, Semaphore, with Semaphore's self-hosted fee). |
 | `get_runner_configs` | The runner sizes and `runs-on` labels (or CircleCI resource class / Semaphore agent type) the organization has configured. |
 | `check_ubuntu_26_readiness` | Which GitHub Actions jobs move from Ubuntu 24.04 to 26.04 when `bp-ubuntu-latest-*` does (2027-01-12), each red, yellow or green, with the file, line and a one-line fix per finding. Optional `repository` and `ref` re-check one repository at a branch. Read-only. |
+| `open_ubuntu_26_fix_pr` | The readiness fixes as one pull request in one repository: preview first (diff, per-job actions, `fingerprint`, nothing written), opened only with `confirm: true` and that fingerprint. Writes a branch and a pull request through the GitHub App, never the base branch. See below. |
 | `list_my_organizations` | Enumerate the organizations this token can access; get the `id` (UUID) to pass as `organization_id`. |
 | `list_repositories` | List repositories in an organization. |
 | `find_flaky_tests` | Search a repository's flaky test inventory; filter by tags, recency, free-text. |
@@ -256,6 +257,25 @@ tokens. See [Organizations](#organizations-multi-tenant) above.
 Every output that names a test or repo includes a `web_url` deep-link
 back to the BuildPulse web app — the same polish Sentry / Atlassian
 use in their MCP responses.
+
+### `open_ubuntu_26_fix_pr` (writes a pull request)
+
+The fixes `check_ubuntu_26_readiness` finds, as one pull request in one
+repository: setup-python/node/java pinned to the 24.04 version before the first
+step that needs it, apt packages renamed, and, by default, the fixed jobs run on
+`bp-ubuntu-26-*` in the pull request so its checks prove them on Ubuntu 26.04.
+It is the only tool here that writes to a customer repository, so:
+
+- It takes two calls. Without `confirm` it returns the diff, what happens to
+  each job, what it will not change and a `fingerprint`, and writes nothing.
+  `confirm: true` with that fingerprint opens the pull request, and only if a
+  fresh plan is identical.
+- It only ever creates the branch `buildpulse/ubuntu-26-04` and a pull request,
+  opened by the BuildPulse GitHub App. It never commits to the base branch.
+- If the App lacks the `workflows` permission in that GitHub organization, it
+  says so with the settings URL where an owner approves it.
+- Listed by the stdio server unless `BUILDPULSE_UBUNTU26_FIX_TOOL=off`; the
+  hosted server lists it only with `MCP_UBUNTU26_FIX_TOOL=on`.
 
 ### Agent sandbox tools
 
@@ -383,10 +403,12 @@ state into context without a tool call:
 | `BUILDPULSE_TOKEN` | stdio only (hosted uses SSO) | — |
 | `PLATFORM_API_URL` | no | `https://platform.buildpulse.io` |
 | `BUILDPULSE_SANDBOX_TOOLS` | no | unset. `off` never offers the [agent sandbox tools](#agent-sandbox-tools) (stdio). |
+| `BUILDPULSE_UBUNTU26_FIX_TOOL` | no | unset. `off` never offers [`open_ubuntu_26_fix_pr`](#open_ubuntu_26_fix_pr-writes-a-pull-request) (stdio). |
 | `MCP_SANDBOX_TOOLS` | no | unset. `off` never offers the agent sandbox tools (hosted server). |
 | `MCP_SANDBOX_TOOLS_OAUTH` | no | unset. `true` offers the sandbox choice on the consent screen to OAuth sessions from general MCP clients (hosted server). |
 | `MCP_SANDBOX_TOOLS_CHATGPT` | no | unset. `true` offers the same choice to OAuth sessions from ChatGPT (hosted server). Unset, ChatGPT sessions keep the thirteen read-only tools whatever the switch above says. |
 | `MCP_JOB_EXEC_TOOL` | no | unset. `on` offers [`run_in_job`](#run_in_job-off-by-default) to OAuth sessions and makes the OAuth issuer advertise and grant the `buildpulse.jobs.exec` scope (hosted server). Unset, neither the tool nor the scope exists. |
+| `MCP_UBUNTU26_FIX_TOOL` | no | unset. `on` offers [`open_ubuntu_26_fix_pr`](#open_ubuntu_26_fix_pr-writes-a-pull-request) on the hosted server. |
 
 The **hosted** server (`mcp-remote`) will refuse to start unless
 `PLATFORM_API_URL` is production or development Platform API. Local stdio

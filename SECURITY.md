@@ -192,6 +192,20 @@ cost money, so they are held to different rules from the read tools:
   change billing carry `_meta["io.buildpulse/billing"]` (`starts`,
   `restarts`, `stops`).
 
+## Opening a fix pull request (`open_ubuntu_26_fix_pr`)
+
+`open_ubuntu_26_fix_pr` is the one tool that writes to a customer repository,
+through the Platform API's `POST /api/v1/runners/ubuntu-26-readiness/fix-pr`.
+What it can write is fixed by the server, not by the caller: the caller picks
+an action per job (`try-26`, `fix`, `keep-24`, `skip`), never file content.
+It writes one branch, `buildpulse/ubuntu-26-04`, and one pull request, both
+through the organization's own BuildPulse GitHub App installation; it never
+commits to the base branch. Without `confirm` it only previews. With
+`confirm: true` it needs the preview's `fingerprint`, and the pull request
+opens only if a fresh plan is byte for byte the same. The hosted server lists
+it only with `MCP_UBUNTU26_FIX_TOOL=on`; the stdio server lists it unless
+`BUILDPULSE_UBUNTU26_FIX_TOOL=off`. `internal/mcpserver/tools_ubuntu26_fix.go`.
+
 ## Running a command in a running job (`run_in_job`)
 
 `run_in_job` runs one shell command inside a CI job that is running on

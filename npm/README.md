@@ -176,6 +176,7 @@ instead by adding `"headers": { "Authorization": "Bearer bp_..." }`.
 | `get_runner_usage` | Runner jobs, billable minutes, cost before and after free minutes, p50/p90 job duration, queue wait, and the same minutes at each CI provider's own list price (GitHub larger runner, CircleCI resource class, Semaphore machine type, minute for minute) with `hosted_list_price_usd` and `savings_percent`, per size and provider (`days` 1-90, default 30). The `pricing` block carries `rate_card` (GitHub Actions) and `vendor_rate_card` (CircleCI, Semaphore). |
 | `get_runner_configs` | The runner sizes and `runs-on` labels (or CircleCI resource class / Semaphore agent type) the organization has configured. |
 | `check_ubuntu_26_readiness` | Which GitHub Actions jobs move from Ubuntu 24.04 to 26.04 when `bp-ubuntu-latest-*` does (2027-01-12), each red, yellow or green, with the file, line and a one-line fix per finding. Optional `repository` and `ref` re-check one repository at a branch. Read-only. |
+| `open_ubuntu_26_fix_pr` | The readiness fixes as one pull request: preview first, opened only with `confirm: true` and the preview's fingerprint. `BUILDPULSE_UBUNTU26_FIX_TOOL=off` removes it. |
 | `list_my_organizations` | Every organization the token can access, with the `id` UUID to pass as `organization_id`. |
 | `list_repositories` | Repositories BuildPulse is monitoring for an organization. |
 | `find_flaky_tests` | A repository's flaky-test inventory over the last 14 days, sorted by disruptiveness or recency; filter by tags, free text, or since-date. |

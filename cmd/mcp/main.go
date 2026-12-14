@@ -47,6 +47,8 @@ func main() {
 	client := mcpserver.NewClient(os.Getenv("PLATFORM_API_URL"), token)
 	server := mcpserver.NewWithOptions(client, mcpserver.Options{
 		SandboxToolsOff: strings.EqualFold(strings.TrimSpace(os.Getenv("BUILDPULSE_SANDBOX_TOOLS")), "off"),
+		// open_ubuntu_26_fix_pr: on for a local token unless switched off.
+		Ubuntu26FixTool: !strings.EqualFold(strings.TrimSpace(os.Getenv("BUILDPULSE_UBUNTU26_FIX_TOOL")), "off"),
 	})
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

@@ -228,6 +228,16 @@ func (e *SandboxError) Error() string {
 		return msg + ". The sandbox reached its spend cap and was paused with its files kept; resume_sandbox with a higher max_cost_usd to continue."
 	case "monthly_cap_reached":
 		return msg + ". The organization reached its monthly sandbox spend cap; an admin can raise it."
+	case "unknown_size":
+		return msg + ". size is one of " + strings.Join(sandboxSizeNames(), ", ") + "."
+	case "size_unavailable_in_region":
+		return msg + ". This region does not offer that size; call list_sandbox_sizes with the region for the sizes it has, or pick another region."
+	case "background_not_supported_restart_sandbox":
+		return msg + ". This sandbox runs an older guest agent that cannot run background commands; restart_sandbox (files are kept, running processes are not) and try again."
+	case "bad_signal":
+		return msg + ". signal is one of " + strings.Join(sandboxSignals, ", ") + "."
+	case "paused":
+		return msg + ". The sandbox is paused; resume_sandbox first."
 	case "unknown_region", "region_unavailable":
 		return msg + ". Call list_sandbox_regions for the regions a sandbox can run in."
 	case "snapshot_in_other_region":
@@ -398,11 +408,16 @@ type platformCommand struct {
 	Bytes           int64  `json:"bytes"`
 	Error           string `json:"error"`
 	DurationMs      int64  `json:"durationMs"`
+	Background      bool   `json:"background"`
+	PID             int    `json:"pid"`
+	Signal          string `json:"signal"`
+	Command         string `json:"command"`
+	CreatedAt       string `json:"createdAt"`
 }
 
 type commandOut struct {
 	CommandID       int64  `json:"command_id"`
-	State           string `json:"state" jsonschema:"done, failed (could not run), or running (call get_command_result)"`
+	State           string `json:"state" jsonschema:"done, failed (could not run), or running (call get_command_result, or get_command_output for a background command)"`
 	ExitCode        *int   `json:"exit_code,omitempty"`
 	Stdout          string `json:"stdout,omitempty"`
 	Stderr          string `json:"stderr,omitempty"`
@@ -410,6 +425,11 @@ type commandOut struct {
 	StderrTruncated bool   `json:"stderr_truncated,omitempty"`
 	DurationMs      int64  `json:"duration_ms,omitempty"`
 	Error           string `json:"error,omitempty"`
+	Background      bool   `json:"background,omitempty" jsonschema:"started with background: true"`
+	PID             int    `json:"pid,omitempty" jsonschema:"the process id inside the sandbox, once started"`
+	Signal          string `json:"signal,omitempty" jsonschema:"set when the command ended because it was killed (TERM, KILL and so on)"`
+	Command         string `json:"command,omitempty"`
+	CreatedAt       string `json:"created_at,omitempty"`
 }
 
 func toCommandOut(c platformCommand) commandOut {
@@ -418,7 +438,8 @@ func toCommandOut(c platformCommand) commandOut {
 		state = "running"
 	}
 	return commandOut{CommandID: c.ID, State: state, ExitCode: c.ExitCode, Stdout: c.Stdout, Stderr: c.Stderr,
-		StdoutTruncated: c.StdoutTruncated, StderrTruncated: c.StderrTruncated, DurationMs: c.DurationMs, Error: c.Error}
+		StdoutTruncated: c.StdoutTruncated, StderrTruncated: c.StderrTruncated, DurationMs: c.DurationMs, Error: c.Error,
+		Background: c.Background, PID: c.PID, Signal: c.Signal, Command: c.Command, CreatedAt: c.CreatedAt}
 }
 
 var (
@@ -552,14 +573,19 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 		t.Meta = mcp.Meta{SandboxBillingMetaKey: effect}
 		return t
 	}
-	mcp.AddTool(s, billed(add("create_sandbox", "Create an agent sandbox (costs money)",
+	createTool := billed(add("create_sandbox", "Create an agent sandbox (costs money)",
 		"Costs money: this rents a machine, billed per second to the organization's payment card for as long as it runs (the rate is cost_per_minute_usd in the answer). Create one when the user asked for code to be run or agreed to it, not to look something up. "+
-			"Creates a BuildPulse agent sandbox: a private Linux microVM (2 vCPU, 4 GiB memory, 20 GiB disk) with the BuildPulse CI runner image (git, Node, Python, compilers), usually ready within seconds. "+
+			"Creates a BuildPulse agent sandbox: a private Linux microVM with the BuildPulse CI runner image (git, Node, Python, compilers), usually ready within seconds. "+
+			"`size` picks the machine, at "+sandboxVCPUPrice()+": "+sandboxSizePriceList()+". Each size has 2 GiB of memory per vCPU and a 20 GiB disk; the default is "+sandboxDefaultSize+". Pick a larger size only when the work needs it (a big build, parallel tests). "+
 			"Every sandbox created here has a lifetime (timeout_minutes, default 60, at most 1440) and a hard spend cap (max_cost_usd, default 0.25, at most 25): it is paused before it would cost more. Raise either only when the user asks. "+
+			sandboxCapNote()+
+
 			"Idle for 15 minutes it pauses itself. `region` picks where it runs (list_sandbox_regions; default the organization's default region). "+
 			"`snapshot_id` starts it from a snapshot instead of a fresh image, in the snapshot's region: with the files, installed packages and, for a snapshot taken with memory, the running processes. "+
 			"Delete it with delete_sandbox when the work is done, so billing stops. Returns the sandbox `id` for run_command, write_file and read_file.",
-		false, false, true), "starts"), guarded(c, "create_sandbox", createSandbox(c)))
+		false, false, true), "starts")
+	createTool.InputSchema = createSandboxSchema()
+	mcp.AddTool(s, createTool, guarded(c, "create_sandbox", createSandbox(c)))
 	// run_command and write_file change or remove files inside the sandbox
 	// (a command can delete anything there, a write replaces a file), so they
 	// declare destructiveHint. The blast radius is the sandbox, which the
@@ -567,6 +593,9 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 	mcp.AddTool(s, add("run_command", "Run a command in a sandbox",
 		"Run a shell command in a sandbox with `bash -lc` and return its exit code, stdout and stderr (each capped at 128 KB). A non-zero exit code is a result, not an error. "+
 			"timeout_seconds (default 300, at most 600) kills the command. This call waits up to 120 seconds; a command still running comes back with state `running` and a `command_id` for get_command_result. "+
+			"`background` true starts the command and returns its `command_id` at once, without waiting: use it for a dev server, a watcher or a long build. "+
+			"A background command has no time limit unless timeout_seconds is set (at most 86400), and runs until it exits, is stopped with kill_command, or the sandbox is paused or deleted. "+
+			"Read its output as it runs with get_command_output, see what is running with list_processes. A background command on its own does not keep the sandbox from pausing when idle. "+
 			"The command can change or delete anything inside the sandbox and nothing outside it. The sandbox has internet access; it is a rented machine, not the user's computer.",
 		false, true, true), guarded(c, "run_command", runCommand(c)))
 	mcp.AddTool(s, add("get_command_result", "Get a sandbox command's result",
@@ -621,6 +650,7 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 	mcp.AddTool(s, add("revoke_preview_url", "Revoke a sandbox preview URL",
 		"Revoke preview URLs on a sandbox port: the one `url_id` names, or every URL on the port without it. They stop working within a few seconds and cannot be restored. Returns how many were revoked.",
 		false, true, false), guarded(c, "revoke_preview_url", revokePreviewURL(c)))
+	registerSandboxProcessTools(s, c, add)
 }
 
 // --- handlers ---------------------------------------------------------------------------------
@@ -631,6 +661,7 @@ type createSandboxInput struct {
 	MaxCostUSD     *float64 `json:"max_cost_usd,omitempty" jsonschema:"hard spend cap in US dollars (default 0.25, 0.01 to 25); the sandbox is paused before it would cost more"`
 	Region         string   `json:"region,omitempty" jsonschema:"where the sandbox runs, a name from list_sandbox_regions such as us-west-2, us-east-1 or eu-central-1 (default the organization's default region); leave it out with snapshot_id"`
 	SnapshotID     string   `json:"snapshot_id,omitempty" jsonschema:"start from this snapshot (an id from create_snapshot or list_snapshots) instead of a fresh image"`
+	Size           string   `json:"size,omitempty" jsonschema:"the machine size (default x64-2x); list_sandbox_sizes shows what a region offers"`
 	// Network and AllowedHosts are the sandbox's outbound network policy.
 	Network      string   `json:"network,omitempty" jsonschema:"what the sandbox may connect out to: full (default, the internet), none (no outbound connections), or allowlist (only the hosts in allowed_hosts). Choose none or allowlist when the code or data in the sandbox is not trusted"`
 	AllowedHosts []string `json:"allowed_hosts,omitempty" jsonschema:"with network allowlist: up to 64 host names (example.com), wildcard domains (*.example.com), IPv4 addresses or CIDR ranges the sandbox may reach"`
@@ -663,6 +694,9 @@ func createSandbox(c *Client) mcp.ToolHandlerFor[createSandboxInput, sandboxOut]
 				return nil, sandboxOut{}, err
 			}
 		}
+		if in.Size != "" && !validSandboxSize(in.Size) {
+			return nil, sandboxOut{}, fmt.Errorf("size must be one of %s", strings.Join(sandboxSizeNames(), ", "))
+		}
 		body := map[string]any{"timeoutSeconds": minutes * 60, "maxCostUsd": maxCost, "waitSeconds": 30,
 			"metadata": map[string]string{"createdVia": "mcp"}}
 		if in.Name != "" {
@@ -675,6 +709,11 @@ func createSandbox(c *Client) mcp.ToolHandlerFor[createSandboxInput, sandboxOut]
 		}
 		if in.SnapshotID != "" {
 			body["snapshotId"] = in.SnapshotID
+		}
+		// Sent only when the caller chose one: absent, the API's default
+		// size (x64-2x) applies.
+		if in.Size != "" {
+			body["size"] = in.Size
 		}
 		network, err := sandboxNetworkPolicy(in.Network, in.AllowedHosts)
 		if err != nil {
@@ -701,7 +740,8 @@ type runCommandInput struct {
 	Command        string            `json:"command" jsonschema:"the shell command, run with bash -lc"`
 	Cwd            string            `json:"cwd,omitempty" jsonschema:"working directory (default the root user's home)"`
 	Env            map[string]string `json:"env,omitempty" jsonschema:"extra environment variables"`
-	TimeoutSeconds int               `json:"timeout_seconds,omitempty" jsonschema:"kill the command after this long (default 300, at most 600)"`
+	TimeoutSeconds int               `json:"timeout_seconds,omitempty" jsonschema:"kill the command after this long (default 300, at most 600; with background, default no limit, at most 86400)"`
+	Background     bool              `json:"background,omitempty" jsonschema:"true: start the command and return its command_id at once, without waiting (for a server, a watcher or a long build); read its output with get_command_output, stop it with kill_command"`
 }
 
 func runCommand(c *Client) mcp.ToolHandlerFor[runCommandInput, commandOut] {
@@ -712,10 +752,20 @@ func runCommand(c *Client) mcp.ToolHandlerFor[runCommandInput, commandOut] {
 		if strings.TrimSpace(in.Command) == "" {
 			return nil, commandOut{}, errors.New("command is required")
 		}
-		if in.TimeoutSeconds < 0 || in.TimeoutSeconds > 600 {
+		if in.Background {
+			if in.TimeoutSeconds < 0 || in.TimeoutSeconds > sandboxMaxBackgroundSeconds {
+				return nil, commandOut{}, fmt.Errorf("timeout_seconds must be 1 to %d for a background command (leave it out for no limit)", sandboxMaxBackgroundSeconds)
+			}
+		} else if in.TimeoutSeconds < 0 || in.TimeoutSeconds > 600 {
 			return nil, commandOut{}, errors.New("timeout_seconds must be 1 to 600")
 		}
-		body := map[string]any{"command": in.Command, "waitSeconds": sandboxCommandWait}
+		body := map[string]any{"command": in.Command}
+		if in.Background {
+			// The API answers at once; waitSeconds would be ignored.
+			body["background"] = true
+		} else {
+			body["waitSeconds"] = sandboxCommandWait
+		}
 		if in.Cwd != "" {
 			body["cwd"] = in.Cwd
 		}

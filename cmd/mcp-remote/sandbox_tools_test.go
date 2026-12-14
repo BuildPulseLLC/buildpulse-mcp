@@ -106,7 +106,8 @@ func TestWiredSandboxToolGate(t *testing.T) {
 			oauth: newOAuthServer(newMemoryStore(), plaintextCrypter{}), tools: opts})
 	}
 	sandboxTools := []string{"create_sandbox", "run_command", "list_sandbox_regions", "create_snapshot", "delete_snapshot",
-		"create_preview_url", "revoke_preview_url"}
+		"create_preview_url", "revoke_preview_url", "get_command_output", "kill_command", "list_processes", "restart_sandbox",
+		"list_sandbox_sizes"}
 	has := func(tools map[string]bool) bool {
 		n := 0
 		for _, name := range sandboxTools {

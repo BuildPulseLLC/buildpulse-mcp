@@ -248,6 +248,14 @@ func (e *SandboxError) Error() string {
 		return msg + ". The organization's snapshot limits are reached; list_snapshots shows them, delete_snapshot frees room."
 	case "too_many_urls":
 		return msg + ". The sandbox has the most live preview URLs it may have; revoke one with revoke_preview_url."
+	case "deleted", "deleting":
+		return msg + ". The sandbox was deleted; it cannot be resumed. Create a new one with create_sandbox."
+	case "failed":
+		return msg + ". The sandbox failed (it could not start or was lost); create a new one with create_sandbox."
+	case "command_not_found":
+		return msg + ". No command with that id in this sandbox; use the id run_command returned."
+	case "pausing":
+		return msg + ". The sandbox is pausing; resume_sandbox queues a resume that runs when the pause is done."
 	case "preview_unavailable":
 		return msg + ". Preview URLs are not available in this sandbox's region yet."
 	case "idempotency_in_progress":

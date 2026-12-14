@@ -646,17 +646,33 @@ func TestSandboxSpendCapBounds(t *testing.T) {
 	}
 }
 
-// Sandbox text the model reads names no price: the figure comes from the API
-// (cost_per_minute_usd), so a price change never leaves a stale number here.
+// Sandbox text the model reads names no stale price. The one place that names
+// prices is create_sandbox's size list, which is written from the single
+// price constant (sandboxPricePerVCPUMinute), so a price change is one edit;
+// every other figure comes from the API (cost_per_minute_usd).
 func TestSandboxToolTextNamesNoPrice(t *testing.T) {
 	platform, _ := fakeSandboxPlatform(t, 200, nil)
 	tools := toolNames(t, sessionWithToken(t, platform, sbxToken(t)))
 	for _, name := range sandboxToolNames {
 		tl := tools[name]
-		for _, stale := range []string{"0.004", "0.0028", "0.0026", "0.0014", "0.0013", "0.002 "} {
-			if strings.Contains(tl.Description, stale) {
-				t.Errorf("%s: the description names a price (%s)", name, stale)
+		schema, _ := json.Marshal(tl.InputSchema)
+		text := tl.Description + " " + string(schema)
+		for _, stale := range []string{"0.004 ", "0.0028", "0.0014", "0.002 "} {
+			if strings.Contains(text, stale) {
+				t.Errorf("%s: the text names a stale price (%s)", name, stale)
 			}
 		}
+		if name == "create_sandbox" {
+			continue
+		}
+		for _, price := range []string{"0.0026", "0.0013"} {
+			if strings.Contains(text, price) {
+				t.Errorf("%s: the text names a price (%s)", name, price)
+			}
+		}
+	}
+	create := tools["create_sandbox"].Description
+	if !strings.Contains(create, sandboxSizePriceList()) || !strings.Contains(create, "$0.0013 per vCPU-minute") {
+		t.Errorf("create_sandbox does not list the sizes with their prices: %s", create)
 	}
 }

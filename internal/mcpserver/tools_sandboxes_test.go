@@ -92,7 +92,8 @@ var sandboxToolNames = []string{"create_sandbox", "run_command", "get_command_re
 	"list_sandboxes", "pause_sandbox", "resume_sandbox", "delete_sandbox",
 	"list_sandbox_regions",
 	"create_snapshot", "list_snapshots", "get_snapshot", "delete_snapshot",
-	"create_preview_url", "list_preview_urls", "revoke_preview_url"}
+	"create_preview_url", "list_preview_urls", "revoke_preview_url",
+	"get_command_output", "kill_command", "list_processes", "restart_sandbox", "list_sandbox_sizes"}
 
 // baseTools is what every session is offered: the read-only tools.
 const baseTools = 13
@@ -334,5 +335,23 @@ func TestSandboxToolTextMakesNoComparativeClaims(t *testing.T) {
 		if m := banned.FindString(tl.Title + " " + tl.Description); m != "" {
 			t.Errorf("%s: %q", name, m)
 		}
+	}
+}
+
+// A deleted sandbox is not offered a resume, and an unknown command id says
+// so (synthetic suite, 2026-12-14: both read as a paused sandbox, or a
+// missing one).
+func TestSandboxErrorDeletedAndUnknownCommand(t *testing.T) {
+	deleted := (&SandboxError{Status: 409, Msg: "the sandbox was deleted; create a new one", Reason: "deleted"}).Error()
+	if strings.Contains(deleted, "resume_sandbox first") || !strings.Contains(deleted, "create_sandbox") {
+		t.Fatalf("deleted: %s", deleted)
+	}
+	cmd := (&SandboxError{Status: 404, Msg: "command not found in this sandbox", Reason: "command_not_found"}).Error()
+	if !strings.Contains(cmd, "command not found") || !strings.Contains(cmd, "run_command") {
+		t.Fatalf("command: %s", cmd)
+	}
+	paused := (&SandboxError{Status: 409, Msg: "sandbox is not in a state that allows this", Reason: "paused"}).Error()
+	if !strings.Contains(paused, "resume_sandbox") {
+		t.Fatalf("paused lost its hint: %s", paused)
 	}
 }

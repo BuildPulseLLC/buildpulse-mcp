@@ -41,7 +41,7 @@ func oauthSandboxSession(t *testing.T, answer func(c sbxCall) (int, string)) (to
 }
 
 // Everything an OAuth session with sandboxes reads at initialize and
-// tools/list (the thirteen read-only tools, the seventeen sandbox tools and the
+// tools/list (the thirteen read-only tools, the sandbox tools and the
 // instructions) passes the same no-comparison rule as the read-only surface,
 // and the instructions do not change: nothing about sandboxes is added to the
 // text every session reads.
@@ -153,6 +153,11 @@ func TestSandboxToolHints(t *testing.T) {
 		"create_preview_url":   {false, false, true},
 		"list_preview_urls":    {true, false, false},
 		"revoke_preview_url":   {false, true, false},
+		"get_command_output":   {true, false, false},
+		"kill_command":         {false, true, false},
+		"list_processes":       {true, false, false},
+		"restart_sandbox":      {false, true, false},
+		"list_sandbox_sizes":   {true, false, false},
 	}
 	if len(want) != len(sandboxToolNames) {
 		t.Fatalf("%d tools in the table, %d sandbox tools", len(want), len(sandboxToolNames))

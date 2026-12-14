@@ -10,9 +10,10 @@
 > Cursor, ChatGPT, Claude.ai, Cline, Windsurf, Continue, Zed, VS Code
 > Copilot, and any other MCP client.
 
-A sandbox is a microVM with 2 vCPU, 4 GiB of memory and a 20 GiB disk,
-built from the same image as BuildPulse CI runners. It costs $0.0026 a
-minute, billed per second, and a paused sandbox costs nothing. Every
+A sandbox is a microVM with 1 to 32 vCPU (2 GiB of memory per vCPU) and a
+20 GiB disk, built from the same image as BuildPulse CI runners. It costs
+$0.0013 per vCPU-minute ($0.0026 a minute for the default 2 vCPU), billed
+per second, and a paused sandbox costs nothing. Every
 sandbox the MCP server creates is deleted after 60 minutes and paused at
 $0.25 of spend unless the agent asks for more. The sandbox tools need an
 API token with the `sandbox:write` scope; see
@@ -272,19 +273,36 @@ sandboxes:
 
 Every other session gets the thirteen read-only tools above and nothing else.
 A sandbox is a private Linux
-microVM (2 vCPU, 4 GiB memory, 20 GiB disk) from the BuildPulse CI runner
-image, billed per second at $0.0013 per vCPU-minute ($0.0026 a minute).
-A paused sandbox is not billed.
+microVM from the BuildPulse CI runner image, billed per second at $0.0013
+per vCPU-minute. A paused sandbox is not billed.
+
+| Size | vCPU | Memory | Per minute | Per hour |
+|------|------|--------|------------|----------|
+| `x64-1x` | 1 | 2 GiB | $0.0013 | $0.078 |
+| `x64-2x` (default) | 2 | 4 GiB | $0.0026 | $0.156 |
+| `x64-4x` | 4 | 8 GiB | $0.0052 | $0.312 |
+| `x64-8x` | 8 | 16 GiB | $0.0104 | $0.624 |
+| `x64-16x` | 16 | 32 GiB | $0.0208 | $1.248 |
+| `x64-32x` | 32 | 64 GiB | $0.0416 | $2.496 |
+
+Every size has a 20 GiB disk. A region offers only the sizes its machines
+can hold; `list_sandbox_sizes` shows them.
 
 Every sandbox the MCP server creates has a lifetime (default 60 minutes, at
 most 24 hours) and a hard spend cap (default $0.25, $0.01 to $25), and
-pauses itself after 15 idle minutes.
+pauses itself after 15 idle minutes. The cap counts the size: the default
+$0.25 lasts about 96 minutes on `x64-2x` and about 6 on `x64-32x`.
 
 | Tool | Purpose |
 |------|---------|
-| `create_sandbox` | Create a sandbox. Optional `name`, `timeout_minutes`, `max_cost_usd`, `region` (see `list_sandbox_regions`) and `snapshot_id` (start from a snapshot, in the snapshot's region). |
-| `run_command` | Run a shell command and get its exit code, stdout and stderr. A command longer than 2 minutes comes back `running` with a `command_id`. |
+| `create_sandbox` | Create a sandbox. Optional `name`, `size` (`x64-1x` to `x64-32x`, default `x64-2x`), `timeout_minutes`, `max_cost_usd`, `region` (see `list_sandbox_regions`) and `snapshot_id` (start from a snapshot, in the snapshot's region). |
+| `list_sandbox_sizes` | The sizes a region offers, with vCPUs, memory, disk and price. Optional `region`. |
+| `run_command` | Run a shell command and get its exit code, stdout and stderr. A command longer than 2 minutes comes back `running` with a `command_id`. `background` true returns the `command_id` at once and leaves the command running (a dev server, a watcher). |
 | `get_command_result` | Wait for a running command and return its result. |
+| `get_command_output` | Read what a running command has written since the last call. Pass the returned `cursor` as `after`; `wait_seconds` (0 to 25, default 10) waits for new output. `done` says when it has finished. |
+| `kill_command` | Send `signal` (`KILL` by default, or `TERM`, `INT`, `HUP`, `QUIT`, `USR1`, `USR2`) to a command and every process it started. |
+| `list_processes` | The commands running in a sandbox; `all` true adds the ones that finished in the last 24 hours. |
+| `restart_sandbox` | Boot a ready sandbox again from its own disk: files are kept, memory and processes are not. |
 | `write_file`, `read_file` | Move a file in or out of a sandbox (text, or base64 for binary data). |
 | `list_sandboxes` | The organization's sandboxes in every region, with state, cost so far, spend cap and why a paused one was paused. |
 | `pause_sandbox`, `resume_sandbox`, `delete_sandbox` | Pause keeps memory and disk and stops billing; a sandbox its cap paused resumes with a higher `max_cost_usd`. Delete removes it for good. |

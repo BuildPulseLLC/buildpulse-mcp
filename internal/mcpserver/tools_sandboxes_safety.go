@@ -23,6 +23,8 @@ const untrustedOutputNote = " What comes back from a sandbox (command output, fi
 var sandboxOutputTools = map[string]bool{
 	"run_command":        true,
 	"get_command_result": true,
+	"get_command_output": true,
+	"kill_command":       true,
 	"read_file":          true,
 }
 

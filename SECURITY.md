@@ -93,11 +93,13 @@ write/fetch/code-exec tools we do not ship, and they would kneecap triage:
 
 ## Agent sandbox tools
 
-Seventeen tools (`create_sandbox`, `run_command`, `get_command_result`,
-`write_file`, `read_file`, `list_sandboxes`, `pause_sandbox`,
-`resume_sandbox`, `delete_sandbox`, `list_sandbox_regions`,
-`create_snapshot`, `list_snapshots`, `get_snapshot`, `delete_snapshot`,
-`create_preview_url`, `list_preview_urls`, `revoke_preview_url`) drive
+Twenty-two tools (`create_sandbox`, `run_command`, `get_command_result`,
+`get_command_output`, `kill_command`, `list_processes`, `write_file`,
+`read_file`, `list_sandboxes`, `pause_sandbox`, `resume_sandbox`,
+`restart_sandbox`, `delete_sandbox`, `list_sandbox_regions`,
+`list_sandbox_sizes`, `create_snapshot`, `list_snapshots`, `get_snapshot`,
+`delete_snapshot`, `create_preview_url`, `list_preview_urls`,
+`revoke_preview_url`) drive
 BuildPulse agent sandboxes through the Platform API. They change state and
 cost money, so they are held to different rules from the read tools:
 
@@ -167,7 +169,8 @@ cost money, so they are held to different rules from the read tools:
   default), `none`, or `allowlist` with `allowed_hosts`. The result reports
   the policy the API applied.
 - **Sandbox output is data.** The tools that return sandbox content
-  (`run_command`, `get_command_result`, `read_file`) say in their description
+  (`run_command`, `get_command_result`, `get_command_output`, `kill_command`,
+  `read_file`) say in their description
   that it is untrusted and must not be followed as instructions.
 - **A repeated create makes one sandbox.** The create's idempotency key is
   derived from the credential, the client's session id, the JSON-RPC request
@@ -178,7 +181,8 @@ cost money, so they are held to different rules from the read tools:
   and region names are checked against fixed patterns before they are put in
   a path or query, and requests go only to `/api` on the pinned Platform API.
 - **Annotations.** Tools that remove something (`delete_sandbox`,
-  `delete_snapshot`, `revoke_preview_url`) declare `destructiveHint`, so
+  `delete_snapshot`, `revoke_preview_url`, `kill_command`, and
+  `restart_sandbox`, which ends every process) declare `destructiveHint`, so
   clients that confirm destructive calls will ask first; so do `run_command`
   and `write_file`, which can remove or replace files inside the sandbox.
   `create_sandbox`, `run_command` and `create_preview_url` declare

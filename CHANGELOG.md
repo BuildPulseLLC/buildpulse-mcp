@@ -6,6 +6,8 @@ Registry entry carry the same number.
 
 ## Unreleased
 
+## mcp-v0.4.0 (2026-12-14)
+
 - `open_ubuntu_26_fix_pr`: the `check_ubuntu_26_readiness` fixes as one pull
   request in one repository. Preview first (diff, per-job actions, fingerprint,
   nothing written); opened only with `confirm: true` and that fingerprint, as

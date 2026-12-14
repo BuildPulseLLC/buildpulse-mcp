@@ -17,12 +17,12 @@
     "source": "github"
   },
   "websiteUrl": "https://platform.buildpulse.io/docs/mcp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@buildpulse/mcp",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "transport": {
         "type": "stdio"
       },

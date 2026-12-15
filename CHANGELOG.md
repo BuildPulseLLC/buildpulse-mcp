@@ -6,7 +6,7 @@ Registry entry carry the same number.
 
 ## Unreleased
 
-- Sandbox volumes (turned on per organization, on request): `create_volume`,
+- Sandbox volumes: `create_volume`,
   `list_volumes`, `get_volume` and `delete_volume`. A volume is a persistent
   disk that outlives its sandbox and can be mounted by a later sandbox in
   the same region, one sandbox at a time. Its data is stored when the

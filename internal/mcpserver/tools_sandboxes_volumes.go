@@ -13,8 +13,8 @@ import (
 
 // Sandbox volumes: a persistent disk that outlives the sandbox it is mounted
 // in, through platform-api's /api/v1/volumes, and the `volumes` argument of
-// create_sandbox that mounts one. Turned on per organization: the API answers 404
-// volumes_not_enabled for an organization that does not have them.
+// create_sandbox that mounts one. The API answers 404 volumes_not_enabled while its rollout
+// switch is off.
 
 const (
 	// The API's own bounds, checked here so a plainly wrong call is not sent.
@@ -158,7 +158,7 @@ func sandboxVolumeMounts(vols []sandboxVolumeMount) ([]map[string]string, error)
 // volumeFacts is what every volume description starts from.
 var volumeFacts = fmt.Sprintf("A volume is a persistent disk that outlives its sandbox: a later sandbox in the same region can mount it and find the files. "+
 	"One sandbox at a time can mount a volume. Its data is written to storage when the sandbox is paused or deleted, and every 5 minutes while the sandbox runs. "+
-	"An organization can have up to %d volumes and %d GiB in all; a sandbox can mount up to %d. Volumes are turned on per organization.",
+	"An organization can have up to %d volumes and %d GiB in all; a sandbox can mount up to %d.",
 	volumeMaxPerOrg, volumeMaxOrgGb, sandboxMaxVolumes)
 
 // createSandboxVolumesNote is the part of create_sandbox's description about

@@ -155,7 +155,7 @@ func TestVolumeRefusalsSayWhatToDo(t *testing.T) {
 		{"in use", 409, `{"error":"volume is in use","reason":"volume_in_use"}`, "create_sandbox", mount, "one sandbox at a time", "resume_sandbox"},
 		{"in use on delete", 409, `{"error":"volume is in use","reason":"volume_in_use"}`, "delete_volume", map[string]any{"volume": "cache"}, "attached_to", "resume_sandbox"},
 		{"not found", 404, `{"error":"volume not found","reason":"volume_not_found"}`, "get_volume", map[string]any{"volume": "cache"}, "list_volumes", "not available to this organization"},
-		{"beta is off", 404, `{"error":"not found","reason":"volumes_not_enabled"}`, "list_volumes", nil, "in beta", "Agent sandboxes are not available"},
+		{"volumes not turned on", 404, `{"error":"not found","reason":"volumes_not_enabled"}`, "list_volumes", nil, "not turned on for this organization", "Agent sandboxes are not available"},
 		{"bad mount path", 400, `{"error":"bad mount path","reason":"bad_mount_path"}`, "create_sandbox", mount, "/data", ""},
 		{"too many", 400, `{"error":"too many","reason":"too_many_volumes"}`, "create_sandbox", mount, "at most 4", ""},
 		{"two regions", 400, `{"error":"regions","reason":"wrong_region"}`, "create_sandbox", mount, "volumes' region", ""},
@@ -185,7 +185,7 @@ func TestVolumeDescriptionsStateTheFactsAndNoPrice(t *testing.T) {
 	tools := toolNames(t, sessionWithToken(t, platform, sbxToken(t)))
 	desc := tools["create_volume"].Description
 	for _, want := range []string{"outlives its sandbox", "same region", "One sandbox at a time", "every 5 minutes",
-		"10 volumes", "50 GiB", "default 10", "at most 20", "mount up to 4", "beta"} {
+		"10 volumes", "50 GiB", "default 10", "at most 20", "mount up to 4", "turned on per organization"} {
 		if !strings.Contains(desc, want) {
 			t.Errorf("create_volume does not say %q:\n%s", want, desc)
 		}

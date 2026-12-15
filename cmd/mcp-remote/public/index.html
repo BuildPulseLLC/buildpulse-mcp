@@ -151,7 +151,7 @@
   <li><code>list_sandbox_sizes</code>: sizes from 1 to 32 vCPU, at $0.0013 per vCPU-minute.</li>
   <li><code>write_file</code>, <code>read_file</code>: move a file in or out.</li>
   <li><code>create_snapshot</code>, <code>list_snapshots</code>, <code>get_snapshot</code>, <code>delete_snapshot</code>: snapshot disk, or disk and memory, and start new sandboxes from it.</li>
-  <li><code>create_volume</code>, <code>list_volumes</code>, <code>get_volume</code>, <code>delete_volume</code>: beta. A persistent disk that outlives its sandbox; mount it in a later sandbox with the <code>volumes</code> argument of <code>create_sandbox</code>.</li>
+  <li><code>create_volume</code>, <code>list_volumes</code>, <code>get_volume</code>, <code>delete_volume</code>: turned on per organization, on request. A persistent disk that outlives its sandbox; mount it in a later sandbox with the <code>volumes</code> argument of <code>create_sandbox</code>.</li>
   <li><code>create_preview_url</code>, <code>list_preview_urls</code>, <code>revoke_preview_url</code>: an HTTPS URL to a port inside the sandbox.</li>
 </ul>
 <p>Off by default: <code>run_in_job</code> runs a shell command inside a CI job that is running on BuildPulse runners, as the signed-in person, and returns its exit code and output. An organization owner has to turn it on in the organization settings first. It needs an OAuth sign-in (an API token cannot use it) and write access to the repository.</p>

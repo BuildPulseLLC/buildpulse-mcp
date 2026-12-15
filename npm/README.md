@@ -14,7 +14,7 @@ of memory per vCPU, 20 GiB disk, the BuildPulse CI runner image), run
 commands in the foreground or the background and read their output as
 it comes, read and write files, pause, resume, restart, snapshot,
 open a preview URL to a port, and keep files on a volume that outlives
-the sandbox (beta). A sandbox costs $0.0013 per vCPU-minute
+the sandbox (volumes are on request). A sandbox costs $0.0013 per vCPU-minute
 ($0.0026 a minute for the default 2 vCPU), billed per second; every sandbox the
 server creates is deleted after 60 minutes and paused at $0.25 of spend
 unless the agent asks for more.

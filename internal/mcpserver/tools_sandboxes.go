@@ -193,7 +193,7 @@ func (e *SandboxError) Error() string {
 		return "This BuildPulse API token cannot manage sandboxes. Create a token with the sandbox:write scope " +
 			"(Organization Settings, API Tokens) and use it for this MCP server."
 	case e.Reason == "volumes_not_enabled":
-		return "Sandbox volumes are in beta and are not turned on for this organization yet. An owner or admin can ask BuildPulse support (support@buildpulse.io) to turn them on. Nothing was created."
+		return "Sandbox volumes are not turned on for this organization yet. An owner or admin can ask BuildPulse support (support@buildpulse.io) to turn them on. Nothing was created."
 	case e.Status == http.StatusNotFound && e.Msg == "not found":
 		return "Agent sandboxes are not available to this organization."
 	}

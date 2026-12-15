@@ -346,7 +346,7 @@ Package managers often fetch from more than one host. npm needs
 
 | Tool | Purpose |
 |------|---------|
-| `create_sandbox` | Create a sandbox. Optional `name`, `size` (`x64-1x` to `x64-32x`, default `x64-2x`), `timeout_minutes`, `max_cost_usd`, `region` (see `list_sandbox_regions`), `snapshot_id` (start from a snapshot, in the snapshot's region), `network` (`full` by default, `none`, or `allowlist`) and `allowed_hosts` (with `allowlist`: up to 64 host names, `*.domain` wildcards, IPv4 addresses or CIDRs). See [Network egress](#network-egress). |
+| `create_sandbox` | Create a sandbox. Optional `name`, `size` (`x64-1x` to `x64-32x`, default `x64-2x`), `timeout_minutes`, `max_cost_usd`, `region` (see `list_sandbox_regions`), `snapshot_id` (start from a snapshot, in the snapshot's region), `volumes` (up to 4 persistent volumes, each `{volume, mount_path}`), `network` (`full` by default, `none`, or `allowlist`) and `allowed_hosts` (with `allowlist`: up to 64 host names, `*.domain` wildcards, IPv4 addresses or CIDRs). See [Network egress](#network-egress). |
 | `list_sandbox_sizes` | The sizes a region offers, with vCPUs, memory, disk and price. Optional `region`. |
 | `run_command` | Run a shell command and get its exit code, stdout and stderr. A command longer than 2 minutes comes back `running` with a `command_id`. `background` true returns the `command_id` at once and leaves the command running (a dev server, a watcher). |
 | `get_command_result` | Wait for a running command and return its result. |
@@ -360,6 +360,8 @@ Package managers often fetch from more than one host. npm needs
 | `list_sandbox_regions` | The regions a sandbox can run in and the organization's default. |
 | `create_snapshot` | Snapshot a ready or paused sandbox. `memory` true (default) keeps disk and memory, so processes resume; `memory` false keeps the disk only and sandboxes boot fresh from it. Optional `name` and `ttl_hours`. |
 | `list_snapshots`, `get_snapshot`, `delete_snapshot` | List snapshots with the organization's limits, read one (waits while it is still being written), delete one. |
+| `create_volume` | Beta. Create a volume: a persistent disk that outlives its sandbox, so a later sandbox in the same region can mount it and find the files. `name`, optional `size_gb` (default 10, at most 20) and `region`. One sandbox at a time can mount a volume. Its data is stored when the sandbox is paused or deleted, and every 5 minutes while it runs. Up to 10 volumes and 50 GiB per organization. |
+| `list_volumes`, `get_volume`, `delete_volume` | List volumes with the organization's limits, read one by id or name, delete one and its files (refused while a sandbox has it mounted). |
 | `create_preview_url` | An HTTPS URL to a port inside a sandbox, for HTTP and WebSocket. Signed by default; `public` true opens the port to anyone who has the URL. Optional `ttl_minutes`. |
 | `list_preview_urls`, `revoke_preview_url` | The live URLs of a sandbox, and revoking one or every URL on a port. |
 

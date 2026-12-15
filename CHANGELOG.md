@@ -6,6 +6,21 @@ Registry entry carry the same number.
 
 ## Unreleased
 
+- Sandbox volumes (beta, turned on per organization): `create_volume`,
+  `list_volumes`, `get_volume` and `delete_volume`. A volume is a persistent
+  disk that outlives its sandbox and can be mounted by a later sandbox in
+  the same region, one sandbox at a time. Its data is stored when the
+  sandbox is paused or deleted, and every 5 minutes while it runs. Limits:
+  10 volumes and 50 GiB per organization, 10 GiB by default and 20 GiB at
+  most per volume, 4 volumes per sandbox. `get_volume` and `delete_volume`
+  take the volume's id or its name; `delete_volume` declares
+  `destructiveHint`.
+- `create_sandbox` takes `volumes`, a list of up to 4 `{volume, mount_path}`
+  entries, and the sandbox answer lists what is mounted where. A sandbox
+  runs in its volumes' region.
+- A snapshot with memory of a sandbox that has a volume mounted is refused;
+  the error says to use `memory` false, which does not include the volume.
+
 ## mcp-v0.4.0 (2026-12-14)
 
 - `open_ubuntu_26_fix_pr`: the `check_ubuntu_26_readiness` fixes as one pull

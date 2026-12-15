@@ -313,9 +313,40 @@ most 24 hours) and a hard spend cap (default $0.25, $0.01 to $25), and
 pauses itself after 15 idle minutes. The cap counts the size: the default
 $0.25 lasts about 96 minutes on `x64-2x` and about 6 on `x64-32x`.
 
+#### Network egress
+
+`create_sandbox` can limit what the sandbox reaches with `network`. The
+policy is set once, at create, and a snapshot does not keep it. The result
+reports the policy the API applied.
+
+| `network` | What the sandbox can reach |
+|-----------|----------------------------|
+| `full` | The default. The internet. |
+| `none` | No outbound connections at all, not even DNS. |
+| `allowlist` | Only what `allowed_hosts` lists: up to 64 entries. |
+
+Entries are host names (exact: `pypi.org` does not cover
+`files.pythonhosted.org`), `*.domain` for every name under a domain (not
+the domain itself), IPv4 addresses and CIDRs, with no scheme, port or path.
+An allowlist works by name. DNS answers a listed name and opens its
+addresses. Every other name is not found, and a connection anywhere else is
+refused at once.
+
+Package managers often fetch from more than one host. npm needs
+`registry.npmjs.org`. pip needs `pypi.org` for the index and
+`files.pythonhosted.org` for the packages: `pypi.org` alone is not enough.
+
+```json
+{ "network": "allowlist", "allowed_hosts": ["github.com", "registry.npmjs.org"] }
+```
+
+```json
+{ "network": "allowlist", "allowed_hosts": ["github.com", "pypi.org", "files.pythonhosted.org"] }
+```
+
 | Tool | Purpose |
 |------|---------|
-| `create_sandbox` | Create a sandbox. Optional `name`, `size` (`x64-1x` to `x64-32x`, default `x64-2x`), `timeout_minutes`, `max_cost_usd`, `region` (see `list_sandbox_regions`) and `snapshot_id` (start from a snapshot, in the snapshot's region). |
+| `create_sandbox` | Create a sandbox. Optional `name`, `size` (`x64-1x` to `x64-32x`, default `x64-2x`), `timeout_minutes`, `max_cost_usd`, `region` (see `list_sandbox_regions`), `snapshot_id` (start from a snapshot, in the snapshot's region), `network` (`full` by default, `none`, or `allowlist`) and `allowed_hosts` (with `allowlist`: up to 64 host names, `*.domain` wildcards, IPv4 addresses or CIDRs). See [Network egress](#network-egress). |
 | `list_sandbox_sizes` | The sizes a region offers, with vCPUs, memory, disk and price. Optional `region`. |
 | `run_command` | Run a shell command and get its exit code, stdout and stderr. A command longer than 2 minutes comes back `running` with a `command_id`. `background` true returns the `command_id` at once and leaves the command running (a dev server, a watcher). |
 | `get_command_result` | Wait for a running command and return its result. |

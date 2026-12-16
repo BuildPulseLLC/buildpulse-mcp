@@ -93,7 +93,7 @@ write/fetch/code-exec tools we do not ship, and they would kneecap triage:
 
 ## Agent sandbox tools
 
-Twenty-two tools (`create_sandbox`, `run_command`, `get_command_result`,
+Twenty-three tools (`create_sandbox`, `fork_sandbox`, `run_command`, `get_command_result`,
 `get_command_output`, `kill_command`, `list_processes`, `write_file`,
 `read_file`, `list_sandboxes`, `pause_sandbox`, `resume_sandbox`,
 `restart_sandbox`, `delete_sandbox`, `list_sandbox_regions`,

@@ -150,6 +150,7 @@
   <li><code>get_command_output</code>, <code>kill_command</code>, <code>list_processes</code>, <code>restart_sandbox</code>: read a running command's output as it comes, stop it, list what is running, restart the sandbox.</li>
   <li><code>list_sandbox_sizes</code>: sizes from 1 to 32 vCPU, at $0.0013 per vCPU-minute.</li>
   <li><code>write_file</code>, <code>read_file</code>: move a file in or out.</li>
+  <li><code>fork_sandbox</code>: fork a running sandbox into up to 20 identical sandboxes (files, memory and processes), each independent.</li>
   <li><code>create_snapshot</code>, <code>list_snapshots</code>, <code>get_snapshot</code>, <code>delete_snapshot</code>: snapshot disk, or disk and memory, and start new sandboxes from it.</li>
   <li><code>create_preview_url</code>, <code>list_preview_urls</code>, <code>revoke_preview_url</code>: an HTTPS URL to a port inside the sandbox.</li>
 </ul>

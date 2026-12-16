@@ -20,8 +20,8 @@ import (
 var sandboxTools = map[string]bool{
 	"create_sandbox": true, "run_command": true, "get_command_result": true, "write_file": true, "read_file": true,
 	"list_sandboxes": true, "pause_sandbox": true, "resume_sandbox": true, "delete_sandbox": true,
-	"list_sandbox_regions": true,
-	"create_snapshot":      true, "list_snapshots": true, "get_snapshot": true, "delete_snapshot": true,
+	"list_sandbox_regions": true, "fork_sandbox": true,
+	"create_snapshot": true, "list_snapshots": true, "get_snapshot": true, "delete_snapshot": true,
 	"create_preview_url": true, "list_preview_urls": true, "revoke_preview_url": true,
 	"get_command_output": true, "kill_command": true, "list_processes": true, "restart_sandbox": true,
 	"list_sandbox_sizes": true,

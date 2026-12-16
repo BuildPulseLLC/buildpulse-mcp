@@ -358,6 +358,7 @@ Package managers often fetch from more than one host. npm needs
 | `list_sandboxes` | The organization's sandboxes in every region, with state, cost so far, spend cap and why a paused one was paused. |
 | `pause_sandbox`, `resume_sandbox`, `delete_sandbox` | Pause keeps memory and disk and stops billing; a sandbox its cap paused resumes with a higher `max_cost_usd`. Delete removes it for good. |
 | `list_sandbox_regions` | The regions a sandbox can run in and the organization's default. |
+| `fork_sandbox` | Fork a ready sandbox into `count` (1 to 20) identical sandboxes: same files, memory and running processes, each independent. The source keeps running (paused about a quarter of a second). Optional `name_prefix`. Costs money like `create_sandbox`. |
 | `create_snapshot` | Snapshot a ready or paused sandbox. `memory` true (default) keeps disk and memory, so processes resume; `memory` false keeps the disk only and sandboxes boot fresh from it. Optional `name` and `ttl_hours`. |
 | `list_snapshots`, `get_snapshot`, `delete_snapshot` | List snapshots with the organization's limits, read one (waits while it is still being written), delete one. |
 | `create_preview_url` | An HTTPS URL to a port inside a sandbox, for HTTP and WebSocket. Signed by default; `public` true opens the port to anyone who has the URL. Optional `ttl_minutes`. |

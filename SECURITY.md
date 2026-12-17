@@ -93,13 +93,14 @@ write/fetch/code-exec tools we do not ship, and they would kneecap triage:
 
 ## Agent sandbox tools
 
-Twenty-two tools (`create_sandbox`, `run_command`, `get_command_result`,
+Twenty-six tools (`create_sandbox`, `run_command`, `get_command_result`,
 `get_command_output`, `kill_command`, `list_processes`, `write_file`,
 `read_file`, `list_sandboxes`, `pause_sandbox`, `resume_sandbox`,
 `restart_sandbox`, `delete_sandbox`, `list_sandbox_regions`,
 `list_sandbox_sizes`, `create_snapshot`, `list_snapshots`, `get_snapshot`,
 `delete_snapshot`, `create_preview_url`, `list_preview_urls`,
-`revoke_preview_url`) drive
+`revoke_preview_url`, `create_volume`, `list_volumes`, `get_volume`,
+`delete_volume`) drive
 BuildPulse agent sandboxes through the Platform API. They change state and
 cost money, so they are held to different rules from the read tools:
 
@@ -177,11 +178,11 @@ cost money, so they are held to different rules from the read tools:
   id, the arguments and a ten-minute window, so the same call sent twice
   returns the first sandbox. A call with no session id gets a random key:
   two clients that share a token are never handed each other's sandbox.
-- **Arguments never choose the host.** Sandbox, snapshot and URL ids, ports
-  and region names are checked against fixed patterns before they are put in
+- **Arguments never choose the host.** Sandbox, snapshot and URL ids, volume
+  ids and names, ports and region names are checked against fixed patterns before they are put in
   a path or query, and requests go only to `/api` on the pinned Platform API.
 - **Annotations.** Tools that remove something (`delete_sandbox`,
-  `delete_snapshot`, `revoke_preview_url`, `kill_command`, and
+  `delete_snapshot`, `delete_volume`, `revoke_preview_url`, `kill_command`, and
   `restart_sandbox`, which ends every process) declare `destructiveHint`, so
   clients that confirm destructive calls will ask first; so do `run_command`
   and `write_file`, which can remove or replace files inside the sandbox.

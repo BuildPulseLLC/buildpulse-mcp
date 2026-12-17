@@ -25,6 +25,7 @@ var sandboxTools = map[string]bool{
 	"create_preview_url": true, "list_preview_urls": true, "revoke_preview_url": true,
 	"get_command_output": true, "kill_command": true, "list_processes": true, "restart_sandbox": true,
 	"list_sandbox_sizes": true,
+	"create_volume":      true, "list_volumes": true, "get_volume": true, "delete_volume": true,
 }
 
 const (

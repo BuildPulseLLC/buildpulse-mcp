@@ -107,7 +107,7 @@ func TestWiredSandboxToolGate(t *testing.T) {
 	}
 	sandboxTools := []string{"create_sandbox", "run_command", "list_sandbox_regions", "create_snapshot", "delete_snapshot",
 		"create_preview_url", "revoke_preview_url", "get_command_output", "kill_command", "list_processes", "restart_sandbox",
-		"list_sandbox_sizes"}
+		"list_sandbox_sizes", "create_volume", "list_volumes", "get_volume", "delete_volume"}
 	has := func(tools map[string]bool) bool {
 		n := 0
 		for _, name := range sandboxTools {

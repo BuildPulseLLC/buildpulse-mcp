@@ -112,6 +112,14 @@ resource "aws_ecs_task_definition" "definition" {
         { name = "COGNITO_DOMAIN", value = "https://${data.terraform_remote_state.environment.outputs.cognito.user_pool_domain}" },
         { name = "COGNITO_CLIENT_ID", value = data.terraform_remote_state.environment.outputs.cognito.mcp_client_id },
         { name = "MCP_ISSUER", value = "https://${var.domain[var.environment]}" },
+        # Email step that sends SSO-required domains to their identity provider
+        # (cmd/mcp-remote/sso_login.go). The SSO leg signs in through the WEB
+        # app client (public, PKCE): the per-organization sso- providers are
+        # listed on that client only, and it has no hosted password form. Its
+        # callback list must contain https://mcp.<domain>/oauth/callback
+        # (environment cognito.tf) BEFORE this is turned on. Empty disables the
+        # step and leaves the login exactly as it was.
+        { name = "COGNITO_SSO_CLIENT_ID", value = lookup(var.sso_login, var.environment, "off") == "on" ? data.terraform_remote_state.environment.outputs.cognito.client_id : "" },
         # OpenAI plugin domain-ownership challenge. The token is issued by
         # OpenAI's submission form, so it is empty until a submission is in
         # flight; empty means cmd/mcp-remote/main.go does not register the

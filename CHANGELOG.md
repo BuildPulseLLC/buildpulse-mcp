@@ -20,6 +20,13 @@ Registry entry carry the same number.
   runs in its volumes' region.
 - A snapshot with memory of a sandbox that has a volume mounted is refused;
   the error says to use `memory` false, which does not include the volume.
+- Hosted login: SSO-required domains. `/oauth/authorize` asks for a work email
+  first (or takes `login_hint`) and sends a domain that requires SSO straight
+  to its identity provider through the web app Cognito client (public, PKCE);
+  everything else, and "Use another sign-in method", is the login as before.
+  A Cognito trigger refusal now comes back to the client as `access_denied`.
+  Off until `COGNITO_SSO_CLIENT_ID` is set (Terraform `sso_login`, development
+  on, production off).
 
 ## mcp-v0.4.0 (2026-12-14)
 

@@ -123,6 +123,13 @@ type oauthServer struct {
 	cognitoClientID string
 	cognitoSecret   string
 
+	// cognitoSSOClientID is the public (web) Cognito app client used for the
+	// SSO leg of the login (sso_login.go). Empty switches the email step off.
+	cognitoSSOClientID string
+	ssoLookup          ssoLookupFunc
+	ssoLimiter         *rateLimiter
+	ssoMinLatency      time.Duration
+
 	// State persistence — abstracted behind the Store interface so the
 	// same OAuth code path runs whether we're backed by sync.Maps
 	// (local dev / desired_count=1) or DynamoDB (production HA). See
@@ -174,6 +181,12 @@ func newOAuthServer(store Store, cr crypter) *oauthServer {
 		cognitoDomain:   envOr(envCognitoDomain, ""),
 		cognitoClientID: envOr(envCognitoClientID, ""),
 		cognitoSecret:   envOr(envCognitoSecret, ""),
+
+		cognitoSSOClientID: envOr(envCognitoSSOClientID, ""),
+		ssoLookup:          lookupSSORoute,
+		ssoLimiter:         newRateLimiter(ssoLookupPerIP, ssoLookupWindow),
+		ssoMinLatency:      ssoLookupMinLatency,
+
 		store:           store,
 		crypter:         cr,
 		http:            &http.Client{Timeout: 10 * time.Second},
@@ -245,6 +258,9 @@ type authorizationCode struct {
 	// to on the consent screen; empty means read access only.
 	Surface      string
 	SandboxOrgID string
+	// CognitoApp tags which Cognito app client signed the user in
+	// (cognitoAppSSO or "" for the MCP client), so a refresh uses the same one.
+	CognitoApp string
 }
 
 // refreshToken is a persisted OAuth refresh token. It is OAuth-internal
@@ -271,6 +287,8 @@ type refreshToken struct {
 	// grant is in effect is decided again at every refresh (sandboxGrantFor).
 	Surface      string
 	SandboxOrgID string
+	// CognitoApp: see authorizationCode.CognitoApp.
+	CognitoApp string
 }
 
 // pendingAuth bridges the original /authorize request to the Cognito
@@ -300,6 +318,13 @@ type pendingAuth struct {
 	// choice at all.
 	Surface     string
 	SandboxOrgs []sandboxOrg
+
+	// CognitoApp and CognitoVerifier are set on the SSO leg (sso_login.go):
+	// the public app client signed the user in with PKCE, and the verifier is
+	// needed to redeem the code at the callback. They live only for the
+	// 15 minutes of the pending record.
+	CognitoApp      string
+	CognitoVerifier string
 }
 
 // register handles RFC 7591 dynamic client registration. We accept
@@ -358,7 +383,9 @@ func (s *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	q := r.URL.Query()
+	// Query for GET; the email step posts the same parameters as a form.
+	_ = r.ParseForm()
+	q := r.Form
 	clientID := q.Get("client_id")
 	redirectURI := q.Get("redirect_uri")
 	responseType := q.Get("response_type")
@@ -398,27 +425,62 @@ func (s *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 		log.Printf("authorize: client=%s asked for %d unsupported scope(s) %q; granting %q", clientID, len(droppedScopes), droppedScopes, scope)
 	}
 
-	internalState := randomHex(16)
-	if err := s.store.PutPending(r.Context(), internalState, &pendingAuth{
+	step, ssoProvider, notice := s.decideLogin(r, q)
+	if step == stepAsk {
+		renderLoginPage(w, q, notice)
+		return
+	}
+
+	pending := &pendingAuth{
 		ClientID:      clientID,
 		RedirectURI:   redirectURI,
 		CodeChallenge: codeChallenge,
 		OriginalState: state,
 		Scope:         scope,
 		Expires:       time.Now().Add(15 * time.Minute),
-	}); err != nil {
+	}
+	cognitoURL := ""
+	internalState := randomHex(16)
+	if step == stepSSO {
+		verifier, challenge := pkcePair()
+		pending.CognitoApp = cognitoAppSSO
+		pending.CognitoVerifier = verifier
+		cognitoURL = s.ssoAuthorizeURL(internalState, ssoProvider, challenge)
+	} else {
+		cognitoURL = s.cognitoDomain + "/oauth2/authorize?" + url.Values{
+			"response_type": {"code"},
+			"client_id":     {s.cognitoClientID},
+			"redirect_uri":  {s.issuer + defaultRedirectPath},
+			"scope":         {"openid email profile"},
+			"state":         {internalState},
+		}.Encode()
+	}
+	if err := s.store.PutPending(r.Context(), internalState, pending); err != nil {
 		oauthError(w, http.StatusInternalServerError, "server_error", "failed to persist authorization state")
 		return
 	}
-
-	cognitoURL := s.cognitoDomain + "/oauth2/authorize?" + url.Values{
-		"response_type": {"code"},
-		"client_id":     {s.cognitoClientID},
-		"redirect_uri":  {s.issuer + defaultRedirectPath},
-		"scope":         {"openid email profile"},
-		"state":         {internalState},
-	}.Encode()
 	http.Redirect(w, r, cognitoURL, http.StatusFound)
+}
+
+// callbackError handles Cognito sending the browser back with an error instead
+// of a code, which is how a trigger refusal (SSO_REQUIRED, ...) arrives. The
+// pending record names the client's own registered redirect URI, so the error
+// goes back to the client the way RFC 6749 section 4.1.2.1 wants, with a fixed
+// message instead of Cognito's text.
+func (s *oauthServer) callbackError(w http.ResponseWriter, r *http.Request, internalState string) {
+	pending, err := s.store.PopPending(r.Context(), internalState)
+	if err != nil || time.Now().After(pending.Expires) {
+		renderConsentError(w, "Sign-in did not complete",
+			"This sign-in request is no longer valid. Start the connection again from the application.")
+		return
+	}
+	desc := describeCognitoError(r.URL.Query().Get("error_description"))
+	log.Printf("callback: cognito refused the sign-in client=%s: %s", pending.ClientID, desc)
+	handOffToClient(w, r, appendQuery(pending.RedirectURI, url.Values{
+		"error":             {"access_denied"},
+		"error_description": {desc},
+		"state":             {pending.OriginalState},
+	}))
 }
 
 // callback finishes the dance: Cognito redirects here with a code, we
@@ -427,6 +489,10 @@ func (s *oauthServer) authorize(w http.ResponseWriter, r *http.Request) {
 func (s *oauthServer) callback(w http.ResponseWriter, r *http.Request) {
 	cognitoCode := r.URL.Query().Get("code")
 	internalState := r.URL.Query().Get("state")
+	if cognitoCode == "" && internalState != "" && r.URL.Query().Get("error") != "" {
+		s.callbackError(w, r, internalState)
+		return
+	}
 	if cognitoCode == "" || internalState == "" {
 		oauthError(w, http.StatusBadRequest, "invalid_request", "missing code or state")
 		return
@@ -447,7 +513,7 @@ func (s *oauthServer) callback(w http.ResponseWriter, r *http.Request) {
 	// upstream IdP, and we're going through TLS to its token endpoint.
 	// The refresh token lets us later re-mint access tokens (and re-check
 	// that the user is still valid) without another interactive login.
-	idClaims, cognitoRefresh, err := s.exchangeCognitoCode(r.Context(), cognitoCode)
+	idClaims, cognitoRefresh, err := s.exchangeCognitoCode(r.Context(), pending.CognitoApp, cognitoCode, pending.CognitoVerifier)
 	if err != nil {
 		oauthError(w, http.StatusBadGateway, "upstream_error", "failed to exchange Cognito code: "+err.Error())
 		return
@@ -506,6 +572,7 @@ func (s *oauthServer) callback(w http.ResponseWriter, r *http.Request) {
 	pending.UserEmail = idClaims.Email
 	pending.OrganizationIDs = orgIDs
 	pending.CognitoRefreshEnc = cognitoRefreshEnc
+	pending.CognitoVerifier = "" // spent; never carried into the consent record
 
 	consentKey, err := s.stashConsent(r.Context(), pending)
 	if err != nil {
@@ -715,6 +782,7 @@ func (s *oauthServer) tokenAuthorizationCode(w http.ResponseWriter, r *http.Requ
 			Expires:           time.Now().Add(refreshTokenTTL),
 			Surface:           auth.Surface,
 			SandboxOrgID:      auth.SandboxOrgID,
+			CognitoApp:        auth.CognitoApp,
 		}
 		if perr := s.store.PutRefresh(r.Context(), rt); perr != nil {
 			log.Printf("PutRefresh failed for %s: %v (no refresh_token issued)", auth.UserEmail, perr)
@@ -772,7 +840,7 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "could not refresh session; re-authenticate")
 		return
 	}
-	claims, cerr := s.refreshCognito(r.Context(), cognitoRefresh)
+	claims, cerr := s.refreshCognito(r.Context(), rt.CognitoApp, cognitoRefresh)
 	if cerr != nil {
 		// The most common cause here is exactly what we want: the user was
 		// disabled / signed out globally / their Cognito refresh token was
@@ -849,6 +917,7 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 		Expires:           rt.Expires,
 		Surface:           rt.Surface,
 		SandboxOrgID:      rt.SandboxOrgID,
+		CognitoApp:        rt.CognitoApp,
 	}); perr != nil {
 		log.Printf("tokenRefresh: PutRefresh(rotated) failed for %s: %v (no refresh_token returned)", email, perr)
 	} else {
@@ -916,14 +985,21 @@ type cognitoIDClaims struct {
 // connection to Cognito + the freshly-minted code-exchange authenticates
 // this leg. For a hardened deploy, swap to a JWKS-based verification
 // against Cognito's published JWKS endpoint.
-func (s *oauthServer) exchangeCognitoCode(_ /* ctx */ interface{}, code string) (*cognitoIDClaims, string, error) {
+func (s *oauthServer) exchangeCognitoCode(_ /* ctx */ interface{}, app, code, verifier string) (*cognitoIDClaims, string, error) {
+	clientID, _ := s.cognitoClient(app)
 	form := url.Values{
 		"grant_type":   {"authorization_code"},
-		"client_id":    {s.cognitoClientID},
+		"client_id":    {clientID},
 		"code":         {code},
 		"redirect_uri": {s.issuer + defaultRedirectPath},
 	}
-	body, err := s.postCognitoToken(form)
+	if app == cognitoAppSSO {
+		if verifier == "" {
+			return nil, "", errors.New("missing PKCE verifier for the SSO sign-in")
+		}
+		form.Set("code_verifier", verifier)
+	}
+	body, err := s.postCognitoToken(app, form)
 	if err != nil {
 		return nil, "", err
 	}
@@ -946,13 +1022,14 @@ func (s *oauthServer) exchangeCognitoCode(_ /* ctx */ interface{}, code string) 
 // Note: Cognito does NOT return a new refresh_token on this grant, so the
 // caller keeps reusing the stored one (its 30-day window is fixed from the
 // original login and does not roll forward).
-func (s *oauthServer) refreshCognito(_ /* ctx */ interface{}, refreshToken string) (*cognitoIDClaims, error) {
+func (s *oauthServer) refreshCognito(_ /* ctx */ interface{}, app, refreshToken string) (*cognitoIDClaims, error) {
+	clientID, _ := s.cognitoClient(app)
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
-		"client_id":     {s.cognitoClientID},
+		"client_id":     {clientID},
 		"refresh_token": {refreshToken},
 	}
-	body, err := s.postCognitoToken(form)
+	body, err := s.postCognitoToken(app, form)
 	if err != nil {
 		return nil, err
 	}
@@ -973,14 +1050,15 @@ type cognitoTokenResponse struct {
 // postCognitoToken POSTs a form to Cognito's /oauth2/token endpoint with
 // the confidential-client Basic auth (when a secret is configured) and
 // decodes the response. Shared by the code-exchange and refresh grants.
-func (s *oauthServer) postCognitoToken(form url.Values) (*cognitoTokenResponse, error) {
+func (s *oauthServer) postCognitoToken(app string, form url.Values) (*cognitoTokenResponse, error) {
+	clientID, secret := s.cognitoClient(app)
 	req, err := http.NewRequest("POST", s.cognitoDomain+"/oauth2/token", strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if s.cognitoSecret != "" {
-		req.SetBasicAuth(s.cognitoClientID, s.cognitoSecret)
+	if secret != "" {
+		req.SetBasicAuth(clientID, secret)
 	}
 
 	resp, err := s.http.Do(req)

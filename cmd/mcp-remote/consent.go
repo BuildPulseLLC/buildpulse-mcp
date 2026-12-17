@@ -409,6 +409,7 @@ func (s *oauthServer) consent(w http.ResponseWriter, r *http.Request) {
 		Expires:           time.Now().Add(authCodeTTL),
 		Surface:           pending.Surface,
 		SandboxOrgID:      sandboxOrgID,
+		CognitoApp:        pending.CognitoApp,
 	}); err != nil {
 		oauthError(w, http.StatusInternalServerError, "server_error", "failed to persist authorization code")
 		return

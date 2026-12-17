@@ -98,3 +98,17 @@ variable "sandbox_tools_chatgpt" {
     production  = false
   }
 }
+
+# Email step on the hosted login that routes domains which require SSO to their
+# identity provider (cmd/mcp-remote/sso_login.go, README "Single sign-on").
+# Turn production on only after the environment repo's web app client lists
+# https://mcp.buildpulse.io/oauth/callback; until then the SSO leg would be
+# refused by Cognito (redirect_mismatch) for people on SSO-required domains.
+variable "sso_login" {
+  description = "Per environment: \"on\" asks for an email first and sends SSO-required domains to their identity provider. Anything else leaves the login unchanged."
+  type        = map(string)
+  default = {
+    development = "on"
+    production  = "off"
+  }
+}

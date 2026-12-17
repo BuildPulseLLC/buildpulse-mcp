@@ -621,7 +621,7 @@ func TestDynamoItemsKeepEveryField(t *testing.T) {
 
 	code := &authorizationCode{Code: "c", ClientID: "mcp_1", RedirectURI: claudeRedirect, CodeChallenge: "ch", Scope: defaultScope,
 		UserSubject: "sub", UserEmail: "e@x.io", OrganizationIDs: []string{orgAcme}, CognitoRefreshEnc: "enc", Expires: when,
-		Surface: surfaceGeneral, SandboxOrgID: orgAcme}
+		Surface: surfaceGeneral, SandboxOrgID: orgAcme, CognitoApp: cognitoAppSSO}
 	allSet(code)
 	var codeItem dynamoCodeItem
 	roundTrip(codeToItem(code), &codeItem)
@@ -631,7 +631,8 @@ func TestDynamoItemsKeepEveryField(t *testing.T) {
 
 	pending := &pendingAuth{ClientID: "mcp_1", RedirectURI: claudeRedirect, CodeChallenge: "ch", OriginalState: "st", Scope: defaultScope,
 		Expires: when, ClientName: "Claude", UserSubject: "sub", UserEmail: "e@x.io", OrganizationIDs: []string{orgAcme, orgGlobex},
-		CognitoRefreshEnc: "enc", Surface: surfaceGeneral, SandboxOrgs: []sandboxOrg{{ID: orgAcme, Name: "Acme"}, {ID: orgGlobex, Name: "Globex"}}}
+		CognitoRefreshEnc: "enc", Surface: surfaceGeneral, SandboxOrgs: []sandboxOrg{{ID: orgAcme, Name: "Acme"}, {ID: orgGlobex, Name: "Globex"}},
+		CognitoApp: cognitoAppSSO, CognitoVerifier: "verifier"}
 	allSet(pending)
 	var pendingItem dynamoPendingItem
 	roundTrip(pendingToItem("state-1", pending), &pendingItem)
@@ -640,7 +641,7 @@ func TestDynamoItemsKeepEveryField(t *testing.T) {
 	}
 
 	refresh := &refreshToken{HashedToken: "h", ClientID: "mcp_1", Scope: defaultScope, UserSubject: "sub", UserEmail: "e@x.io",
-		OrganizationIDs: []string{orgAcme}, CognitoRefreshEnc: "enc", Expires: when, Surface: surfaceChatGPT, SandboxOrgID: orgAcme}
+		OrganizationIDs: []string{orgAcme}, CognitoRefreshEnc: "enc", Expires: when, Surface: surfaceChatGPT, SandboxOrgID: orgAcme, CognitoApp: cognitoAppSSO}
 	allSet(refresh)
 	var refreshItem dynamoRefreshItem
 	roundTrip(refreshToItem(refresh), &refreshItem)

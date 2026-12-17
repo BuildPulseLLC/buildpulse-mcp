@@ -450,6 +450,7 @@ func newHandler(d serverDeps) http.Handler {
 	// Registration keeps its own, slower limiter (register_guard.go); the
 	// rest are rated per client address and their bodies capped (edge.go).
 	mux.Handle("GET /oauth/authorize", limits.guardOAuth(limits.oauthAuthorize, "oauth authorize", d.oauth.authorize))
+	mux.Handle("POST /oauth/authorize", limits.guardOAuth(limits.oauthAuthorize, "oauth authorize", d.oauth.authorize))
 	mux.Handle("GET /oauth/callback", limits.guardOAuth(limits.oauthOther, "oauth callback", d.oauth.callback))
 	mux.Handle("POST /oauth/consent", limits.guardOAuth(limits.oauthOther, "oauth consent", d.oauth.consent))
 	mux.Handle("POST /oauth/token", limits.guardOAuth(limits.oauthToken, "oauth token", d.oauth.token))

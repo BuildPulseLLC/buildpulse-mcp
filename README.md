@@ -105,6 +105,21 @@ Tokens. Tokens look like `bp_<64 hex chars>`; the older 40-character
 hex tokens still work. A token grants access to the same organizations
 your account does.
 
+### Single sign-on (organizations that require SSO)
+
+When a BuildPulse organization turns on **Require SSO** for an email domain, people on that domain can only sign in through their company identity provider. The hosted login handles that so they are not sent to a password form that can never work:
+
+1. `/oauth/authorize` first shows a one-field page asking for your work email (clients that send OIDC `login_hint` with an email skip the page). **Use another sign-in method** skips the lookup and goes to the BuildPulse login as before (Google, GitHub, Bitbucket, Apple, password).
+2. The email's domain is looked up the way the web app's "Sign in with SSO" box does it: a verified domain of an ACTIVE SSO connection (`verifiedDomains` then `ssoConnections`). Only when the domain **requires** SSO is the browser sent to that organization's identity provider. Every other case (unknown domain, SSO available but not required, a lookup error, rate limit) takes the old path unchanged, so people who do not use SSO see one extra step and nothing else.
+3. The SSO leg signs in through the **web app Cognito client** (public, PKCE), because the per-organization `sso-` providers are only listed on that client and it has no hosted password form. Tokens, refresh and consent work as before (the refresh uses the same client that signed you in).
+4. If Cognito refuses the sign-in (for example `SSO_REQUIRED`, because the account is on an SSO-required domain but signed in another way), the client gets `error=access_denied` with a fixed message instead of a raw Cognito error.
+
+The lookup is rate limited per client address and answers only "SSO" or "not SSO" (the redirect itself); it reveals no more than the web app's SSO box. The lookup is not the security boundary: the Cognito pre-token-generation Lambda refuses password and social sign-ins for enforced users whatever this server does.
+
+Settings (hosted server): `COGNITO_SSO_CLIENT_ID` (the web app client id; empty turns the step off) and `MCP_SSO_LOGIN=off` (kill switch). Terraform: `.infra` variable `sso_login` (per environment, `on` in development, `off` in production until the environment repo's web client lists `https://mcp.buildpulse.io/oauth/callback`).
+
+Known limit: the MCP app client still lists Cognito's own sign-in form (`COGNITO`), because people who sign in to MCP with an email and password have no other way in. The Cognito Lambda does not trust that client for people on an SSO-required domain, so for them "Use another sign-in method" ends in `access_denied` (`SSO_REQUIRED`) even with the right password; typing their email and continuing with SSO is the path that works, including for accounts that also have a password.
+
 ## Configure
 
 Hosted snippets sign you in via SSO. Stdio snippets need
@@ -439,6 +454,8 @@ state into context without a tool call:
 | `MCP_SANDBOX_TOOLS_OAUTH` | no | unset. `true` offers the sandbox choice on the consent screen to OAuth sessions from general MCP clients (hosted server). |
 | `MCP_SANDBOX_TOOLS_CHATGPT` | no | unset. `true` offers the same choice to OAuth sessions from ChatGPT (hosted server). Unset, ChatGPT sessions keep the thirteen read-only tools whatever the switch above says. |
 | `MCP_JOB_EXEC_TOOL` | no | unset. `on` offers [`run_in_job`](#run_in_job-off-by-default) to OAuth sessions and makes the OAuth issuer advertise and grant the `buildpulse.jobs.exec` scope (hosted server). Unset, neither the tool nor the scope exists. |
+| `COGNITO_SSO_CLIENT_ID` | no | unset. The web app's Cognito client id; set, `/oauth/authorize` asks for an email first and sends SSO-required domains to their identity provider ([Single sign-on](#single-sign-on-organizations-that-require-sso)). Hosted server. |
+| `MCP_SSO_LOGIN` | no | unset. `off` skips that email step even when the client id is set. Hosted server. |
 | `MCP_UBUNTU26_FIX_TOOL` | no | unset. `on` offers [`open_ubuntu_26_fix_pr`](#open_ubuntu_26_fix_pr-writes-a-pull-request) on the hosted server. |
 
 The **hosted** server (`mcp-remote`) will refuse to start unless

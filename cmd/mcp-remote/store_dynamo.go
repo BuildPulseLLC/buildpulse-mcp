@@ -53,6 +53,7 @@ type dynamoCodeItem struct {
 	ExpiresUnix       int64    `dynamodbav:"expires_unix"`
 	Surface           string   `dynamodbav:"surface,omitempty"`
 	SandboxOrgID      string   `dynamodbav:"sandbox_org_id,omitempty"`
+	CognitoApp        string   `dynamodbav:"cognito_app,omitempty"`
 }
 
 type dynamoPendingItem struct {
@@ -74,6 +75,9 @@ type dynamoPendingItem struct {
 	// The sandbox grant's half of the consent stage (sandbox_grant.go).
 	Surface     string       `dynamodbav:"surface,omitempty"`
 	SandboxOrgs []sandboxOrg `dynamodbav:"sandbox_orgs,omitempty"`
+	// SSO leg of the login (sso_login.go).
+	CognitoApp      string `dynamodbav:"cognito_app,omitempty"`
+	CognitoVerifier string `dynamodbav:"cognito_verifier,omitempty"`
 }
 
 type dynamoRefreshItem struct {
@@ -91,6 +95,7 @@ type dynamoRefreshItem struct {
 	ExpiresUnix       int64    `dynamodbav:"expires_unix"`
 	Surface           string   `dynamodbav:"surface,omitempty"`
 	SandboxOrgID      string   `dynamodbav:"sandbox_org_id,omitempty"`
+	CognitoApp        string   `dynamodbav:"cognito_app,omitempty"`
 }
 
 type dynamoStore struct {
@@ -293,6 +298,7 @@ func codeToItem(c *authorizationCode) dynamoCodeItem {
 		ExpiresUnix:       c.Expires.Unix(),
 		Surface:           c.Surface,
 		SandboxOrgID:      c.SandboxOrgID,
+		CognitoApp:        c.CognitoApp,
 	}
 }
 
@@ -310,6 +316,7 @@ func codeFromItem(raw dynamoCodeItem) *authorizationCode {
 		Expires:           unixToTime(raw.ExpiresUnix),
 		Surface:           raw.Surface,
 		SandboxOrgID:      raw.SandboxOrgID,
+		CognitoApp:        raw.CognitoApp,
 	}
 }
 
@@ -330,6 +337,8 @@ func pendingToItem(state string, p *pendingAuth) dynamoPendingItem {
 		CognitoRefreshEnc: p.CognitoRefreshEnc,
 		Surface:           p.Surface,
 		SandboxOrgs:       p.SandboxOrgs,
+		CognitoApp:        p.CognitoApp,
+		CognitoVerifier:   p.CognitoVerifier,
 	}
 }
 
@@ -349,6 +358,8 @@ func pendingFromItem(raw dynamoPendingItem) *pendingAuth {
 		CognitoRefreshEnc: raw.CognitoRefreshEnc,
 		Surface:           raw.Surface,
 		SandboxOrgs:       raw.SandboxOrgs,
+		CognitoApp:        raw.CognitoApp,
+		CognitoVerifier:   raw.CognitoVerifier,
 	}
 }
 
@@ -364,6 +375,7 @@ func refreshToItem(rt *refreshToken) dynamoRefreshItem {
 		ExpiresUnix:       rt.Expires.Unix(),
 		Surface:           rt.Surface,
 		SandboxOrgID:      rt.SandboxOrgID,
+		CognitoApp:        rt.CognitoApp,
 	}
 }
 
@@ -379,6 +391,7 @@ func refreshFromItem(raw dynamoRefreshItem) *refreshToken {
 		Expires:           unixToTime(raw.ExpiresUnix),
 		Surface:           raw.Surface,
 		SandboxOrgID:      raw.SandboxOrgID,
+		CognitoApp:        raw.CognitoApp,
 	}
 }
 

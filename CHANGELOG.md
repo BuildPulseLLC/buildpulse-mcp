@@ -6,6 +6,14 @@ Registry entry carry the same number.
 
 ## Unreleased
 
+- Hosted login: SSO-required domains. `/oauth/authorize` asks for a work email
+  first (or takes `login_hint`) and sends a domain that requires SSO straight
+  to its identity provider through the web app Cognito client (public, PKCE);
+  everything else, and "Use another sign-in method", is the login as before.
+  A Cognito trigger refusal now comes back to the client as `access_denied`.
+  Off until `COGNITO_SSO_CLIENT_ID` is set (Terraform `sso_login`, development
+  on, production off).
+
 ## mcp-v0.4.0 (2026-12-14)
 
 - `open_ubuntu_26_fix_pr`: the `check_ubuntu_26_readiness` fixes as one pull

@@ -11,7 +11,7 @@
 > Copilot, and any other MCP client.
 
 A sandbox is a microVM with 1 to 32 vCPU (2 GiB of memory per vCPU) and a
-20 GiB disk, built from the same image as BuildPulse CI runners. It costs
+32 GiB disk, built from the same image as BuildPulse CI runners. It costs
 $0.0013 per vCPU-minute ($0.0026 a minute for the default 2 vCPU), billed
 per second, and a paused sandbox costs nothing. Every
 sandbox the MCP server creates is deleted after 60 minutes and paused at
@@ -320,7 +320,7 @@ per vCPU-minute. A paused sandbox is not billed.
 | `x64-16x` | 16 | 32 GiB | $0.0208 | $1.248 |
 | `x64-32x` | 32 | 64 GiB | $0.0416 | $2.496 |
 
-Every size has a 20 GiB disk. If `create_sandbox` gets no `size`, the
+Every size has a 32 GiB disk. If `create_sandbox` gets no `size`, the
 sandbox is `x64-2x`. Some regions offer fewer sizes, because a region only
 runs the sizes that fit on its machines. `list_sandbox_sizes` shows what a
 region offers.

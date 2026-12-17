@@ -93,7 +93,8 @@ var sandboxToolNames = []string{"create_sandbox", "run_command", "get_command_re
 	"list_sandbox_regions",
 	"create_snapshot", "list_snapshots", "get_snapshot", "delete_snapshot",
 	"create_preview_url", "list_preview_urls", "revoke_preview_url",
-	"get_command_output", "kill_command", "list_processes", "restart_sandbox", "list_sandbox_sizes"}
+	"get_command_output", "kill_command", "list_processes", "restart_sandbox", "list_sandbox_sizes",
+	"create_volume", "list_volumes", "get_volume", "delete_volume"}
 
 // baseTools is what every session is offered: the read-only tools.
 const baseTools = 13
@@ -133,12 +134,12 @@ func TestSandboxToolsListedOnlyWhenAvailable(t *testing.T) {
 		!tools["read_file"].Annotations.ReadOnlyHint || !*tools["run_command"].Annotations.OpenWorldHint {
 		t.Error("sandbox annotations do not match what the tools do")
 	}
-	for _, n := range []string{"list_sandbox_regions", "list_snapshots", "get_snapshot", "list_preview_urls"} {
+	for _, n := range []string{"list_sandbox_regions", "list_snapshots", "get_snapshot", "list_preview_urls", "list_volumes", "get_volume"} {
 		if a := tools[n].Annotations; !a.ReadOnlyHint || *a.DestructiveHint {
 			t.Errorf("%s must be read-only and not destructive: %+v", n, a)
 		}
 	}
-	for _, n := range []string{"delete_snapshot", "revoke_preview_url"} {
+	for _, n := range []string{"delete_snapshot", "revoke_preview_url", "delete_volume"} {
 		if a := tools[n].Annotations; a.ReadOnlyHint || !*a.DestructiveHint {
 			t.Errorf("%s removes something and must say so: %+v", n, a)
 		}

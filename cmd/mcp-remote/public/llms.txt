@@ -30,7 +30,7 @@ The server is hosted at `https://mcp.buildpulse.io/mcp` (Streamable HTTP) and pu
 
 Agent sandbox tools, offered only to a `bp_` API token with the `sandbox:write` scope in an organization with a payment card (OAuth sessions get the thirteen tools above). Every sandbox created here is deleted after `timeout_minutes` (default 60, at most 1440) and paused at `max_cost_usd` (default 0.25, at most 25); an idle sandbox pauses after 15 minutes, and a paused sandbox is not billed:
 
-- create_sandbox: create a sandbox; optional `name`, `size` (x64-1x, x64-2x (default), x64-4x, x64-8x, x64-16x or x64-32x, at $0.0013 per vCPU-minute), `timeout_minutes`, `max_cost_usd`, `region` and `snapshot_id`.
+- create_sandbox: create a sandbox; optional `name`, `size` (x64-1x, x64-2x (default), x64-4x, x64-8x, x64-16x or x64-32x, at $0.0013 per vCPU-minute), `timeout_minutes`, `max_cost_usd`, `region`, `snapshot_id` and `volumes` (up to 4 persistent volumes, each `{volume, mount_path}`).
 - list_sandbox_sizes: the sizes a region offers, with vCPUs, memory, disk and price.
 - run_command, get_command_result: run a shell command and get `exit_code`, `stdout` and `stderr`; a command longer than 2 minutes comes back `running` with a `command_id`. `background` true returns the `command_id` at once and leaves the command running.
 - get_command_output, kill_command, list_processes: read a running command's new output from a cursor, send it a signal, list what is running.
@@ -38,6 +38,7 @@ Agent sandbox tools, offered only to a `bp_` API token with the `sandbox:write` 
 - write_file, read_file: move a file in or out (text, or base64).
 - list_sandboxes, pause_sandbox, resume_sandbox, delete_sandbox, list_sandbox_regions: manage sandboxes and pick a region.
 - create_snapshot, list_snapshots, get_snapshot, delete_snapshot: snapshot disk and memory (or disk only) and start new sandboxes from it.
+- create_volume, list_volumes, get_volume, delete_volume: a volume is a persistent disk that outlives its sandbox and can be mounted by a later sandbox in the same region, one sandbox at a time. Its data is stored when the sandbox is paused or deleted, and every 5 minutes while it runs. Up to 10 volumes and 50 GiB per organization, 10 GiB by default and 20 GiB at most per volume, 4 per sandbox.
 - create_preview_url, list_preview_urls, revoke_preview_url: an HTTPS URL to a port in the sandbox, signed by default.
 
 Off by default, and not one of the tools above:

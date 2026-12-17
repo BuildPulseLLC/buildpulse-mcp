@@ -25,8 +25,9 @@ import (
 // Agent sandbox tools: create a private Linux microVM in a region, run
 // commands in it, move files, pause, resume and delete it, snapshot it and
 // start new sandboxes from the snapshot, and open a preview URL to one of its
-// ports, through platform-api's /api/v1/sandboxes and /api/v1/snapshots (a
-// bp_ token with the sandbox:write scope).
+// ports, and keep files on a volume that outlives it, through platform-api's
+// /api/v1/sandboxes, /api/v1/snapshots and /api/v1/volumes (a bp_ token with
+// the sandbox:write scope).
 //
 // They are listed only for a token whose organization can use sandboxes:
 // NewWithOptions asks platform-api for a quote once per token (cached), and
@@ -191,6 +192,8 @@ func (e *SandboxError) Error() string {
 	case e.Status == http.StatusForbidden && strings.HasPrefix(e.Reason, "scope_required"):
 		return "This BuildPulse API token cannot manage sandboxes. Create a token with the sandbox:write scope " +
 			"(Organization Settings, API Tokens) and use it for this MCP server."
+	case e.Reason == "volumes_not_enabled":
+		return "Sandbox volumes are not available for this organization yet. Nothing was created."
 	case e.Status == http.StatusNotFound && e.Msg == "not found":
 		return "Agent sandboxes are not available to this organization."
 	}
@@ -260,6 +263,26 @@ func (e *SandboxError) Error() string {
 		return msg + ". Preview URLs are not available in this sandbox's region yet."
 	case "idempotency_in_progress":
 		return msg + ". The first send of this create is still running; call list_sandboxes in a few seconds to find the sandbox it made instead of creating another."
+	case "volume_in_use":
+		return msg + ". A volume can be mounted by one sandbox at a time, and a sandbox has this one mounted (get_volume shows which in attached_to). Delete or pause that sandbox first; its data is stored when it lets go."
+	case "volume_not_found":
+		return msg + ". No volume with that id or name; list_volumes shows the organization's volumes."
+	case "volume_name_taken":
+		return msg + ". A volume with that name already exists in the region; mount that one, or pick another name."
+	case "volume_limit_10":
+		return msg + fmt.Sprintf(". The organization has the most volumes it may have (%d); delete_volume frees room.", volumeMaxPerOrg)
+	case "volume_storage_limit":
+		return msg + fmt.Sprintf(". The organization's volumes would add up to more than it may have (%d GiB); list_volumes shows them, delete_volume frees room, or pick a smaller size_gb.", volumeMaxOrgGb)
+	case "too_many_volumes":
+		return msg + fmt.Sprintf(". A sandbox can mount at most %d volumes.", sandboxMaxVolumes)
+	case "bad_mount_path":
+		return msg + ". mount_path must be an absolute path a volume can be mounted at, such as /data or /workspace, and each volume needs its own."
+	case "bad_volume_id":
+		return msg + ". volume must be a volume id or name from create_volume or list_volumes."
+	case "wrong_region":
+		return msg + ". A sandbox runs in its volumes' region: mount volumes of one region, and leave region out (or name that region)."
+	case "snapshot_with_volume":
+		return msg + ". A snapshot with memory cannot be taken of a sandbox that has a volume mounted. Call create_snapshot with memory false: it keeps the sandbox's own disk and does not include the volume."
 	case "network_unknown_egress", "network_too_many_allow_entries", "network_bad_allow_entry":
 		return msg + ". network is full, none or allowlist; allowed_hosts takes up to 64 host names, *.domains, IPv4 addresses or CIDR ranges."
 	}
@@ -375,6 +398,7 @@ type platformSandbox struct {
 		Egress string   `json:"egress"`
 		Allow  []string `json:"allow"`
 	} `json:"network"`
+	Volumes []platformSandboxVolume `json:"volumes"`
 }
 
 type sandboxOut struct {
@@ -392,12 +416,14 @@ type sandboxOut struct {
 	Failure          string   `json:"failure,omitempty"`
 	Network          string   `json:"network,omitempty" jsonschema:"the sandbox's outbound network policy: full, none or allowlist"`
 	AllowedHosts     []string `json:"allowed_hosts,omitempty" jsonschema:"with network allowlist: what the sandbox may reach"`
+	// Volumes are the persistent volumes the sandbox has mounted.
+	Volumes []sandboxVolumeOut `json:"volumes,omitempty" jsonschema:"the persistent volumes mounted in the sandbox, and where"`
 }
 
 func toSandboxOut(p platformSandbox) sandboxOut {
 	out := sandboxOut{ID: p.ID, Name: p.Name, State: p.State, Size: p.Size, Region: p.Region, CreatedAt: p.CreatedAt,
 		CostUSD: p.CostUSD, CostPerMinuteUSD: p.CostPerMinuteUSD, MaxCostUSD: p.MaxCostUSD, PauseReason: p.PauseReason,
-		TimeoutSeconds: p.TimeoutSeconds, Failure: p.Failure}
+		TimeoutSeconds: p.TimeoutSeconds, Failure: p.Failure, Volumes: toSandboxVolumesOut(p.Volumes)}
 	// The policy as the API reports it, never as it was asked for.
 	if p.Network != nil {
 		out.Network, out.AllowedHosts = p.Network.Egress, p.Network.Allow
@@ -590,6 +616,7 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 
 			"Idle for 15 minutes it pauses itself. `region` picks where it runs (list_sandbox_regions; default the organization's default region). "+
 			"`snapshot_id` starts it from a snapshot instead of a fresh image, in the snapshot's region: with the files, installed packages and, for a snapshot taken with memory, the running processes. "+
+			createSandboxVolumesNote+
 			"Delete it with delete_sandbox when the work is done, so billing stops. Returns the sandbox `id` for run_command, write_file and read_file.",
 		false, false, true), "starts")
 	createTool.InputSchema = createSandboxSchema()
@@ -626,7 +653,7 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 			"Resumes a paused sandbox. A sandbox its spend cap paused (pause_reason cost_cap) needs a higher max_cost_usd (at most 25) to resume: raise it only when the user agrees to spend more.",
 		false, false, false), "restarts"), guarded(c, "resume_sandbox", resumeSandbox(c)))
 	mcp.AddTool(s, billed(add("delete_sandbox", "Delete a sandbox",
-		"Delete a sandbox, its memory and its disk. Billing stops. This cannot be undone: files in the sandbox are gone. Snapshots taken from it are kept.",
+		"Delete a sandbox, its memory and its disk. Billing stops. This cannot be undone: files in the sandbox are gone. Snapshots taken from it are kept, and so are the volumes it had mounted, with their files.",
 		false, true, false), "stops"), guarded(c, "delete_sandbox", deleteSandbox(c)))
 	mcp.AddTool(s, add("list_sandbox_regions", "List sandbox regions",
 		"List the regions a sandbox can run in (`available` true) and which one is the organization's default, for the `region` argument of create_sandbox. Regions that are not available yet are listed too.",
@@ -635,6 +662,7 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 		"Take a snapshot of a ready or paused sandbox that new sandboxes can start from (create_sandbox with snapshot_id). Typical use: install dependencies once, snapshot, start every later sandbox from the snapshot. "+
 			"`memory` true (the default) captures disk and memory, so running processes resume in sandboxes started from it; the source sandbox is frozen for about 30 seconds while it is written. "+
 			"`memory` false captures the disk only: files and installed packages are kept, sandboxes boot fresh from it, and the source is frozen for about a second. "+
+			"A sandbox with a volume mounted can only be snapshotted with `memory` false, and the snapshot does not include the volume. "+
 			"This call waits up to 45 seconds; a snapshot still in state `creating` is finished with get_snapshot. Snapshots expire (ttl_hours, default 30 days).",
 		false, false, false), guarded(c, "create_snapshot", createSnapshot(c)))
 	mcp.AddTool(s, add("list_snapshots", "List sandbox snapshots",
@@ -659,6 +687,7 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 		"Revoke preview URLs on a sandbox port: the one `url_id` names, or every URL on the port without it. They stop working within a few seconds and cannot be restored. Returns how many were revoked.",
 		false, true, false), guarded(c, "revoke_preview_url", revokePreviewURL(c)))
 	registerSandboxProcessTools(s, c, add)
+	registerSandboxVolumeTools(s, c, add)
 }
 
 // --- handlers ---------------------------------------------------------------------------------
@@ -673,6 +702,8 @@ type createSandboxInput struct {
 	// Network and AllowedHosts are the sandbox's outbound network policy.
 	Network      string   `json:"network,omitempty" jsonschema:"what the sandbox may connect out to: full (default, the internet), none (no outbound connections), or allowlist (only the hosts in allowed_hosts). Choose none or allowlist when the code or data in the sandbox is not trusted"`
 	AllowedHosts []string `json:"allowed_hosts,omitempty" jsonschema:"with network allowlist: up to 64 host names (example.com), wildcard domains (*.example.com), IPv4 addresses or CIDR ranges the sandbox may reach"`
+	// Volumes are the persistent volumes to mount (tools_sandboxes_volumes.go).
+	Volumes []sandboxVolumeMount `json:"volumes,omitempty" jsonschema:"persistent volumes to mount, up to 4: each entry names a volume (id or name) and the mount_path the sandbox sees it at; the sandbox runs in the volumes' region"`
 }
 
 func createSandbox(c *Client) mcp.ToolHandlerFor[createSandboxInput, sandboxOut] {
@@ -731,6 +762,13 @@ func createSandbox(c *Client) mcp.ToolHandlerFor[createSandboxInput, sandboxOut]
 		// (full) applies.
 		if network != nil {
 			body["network"] = network
+		}
+		volumes, err := sandboxVolumeMounts(in.Volumes)
+		if err != nil {
+			return nil, sandboxOut{}, err
+		}
+		if volumes != nil {
+			body["volumes"] = volumes
 		}
 		// A repeat of this same call (same request id, same arguments) must
 		// answer with the first sandbox, not make a second one.

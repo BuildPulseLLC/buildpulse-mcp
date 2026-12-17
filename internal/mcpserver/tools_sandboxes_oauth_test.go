@@ -158,6 +158,10 @@ func TestSandboxToolHints(t *testing.T) {
 		"list_processes":       {true, false, false},
 		"restart_sandbox":      {false, true, false},
 		"list_sandbox_sizes":   {true, false, false},
+		"create_volume":        {false, false, false},
+		"list_volumes":         {true, false, false},
+		"get_volume":           {true, false, false},
+		"delete_volume":        {false, true, false},
 	}
 	if len(want) != len(sandboxToolNames) {
 		t.Fatalf("%d tools in the table, %d sandbox tools", len(want), len(sandboxToolNames))

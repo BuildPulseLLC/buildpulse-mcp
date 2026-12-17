@@ -6,6 +6,12 @@ Registry entry carry the same number.
 
 ## Unreleased
 
+- `fork_sandbox`: one call makes 1 to 20 new sandboxes, each identical to a
+  ready sandbox at that moment (files, memory and running processes), each
+  independent; the source keeps running and pauses about a quarter of a
+  second. Billed like `create_sandbox` (billing marker `starts`), with an
+  Idempotency-Key derived from the call so a repeated call makes no more.
+
 ## mcp-v0.4.0 (2026-12-14)
 
 - `open_ubuntu_26_fix_pr`: the `check_ubuntu_26_readiness` fixes as one pull

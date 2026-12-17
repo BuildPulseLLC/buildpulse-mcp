@@ -71,6 +71,12 @@ func idempotencyKeyFrom(ctx context.Context) string {
 // or "" when the call cannot be told apart from another client's (no session
 // id) or from another call (no request id).
 func createSandboxKey(c *Client, req *mcp.CallToolRequest, body map[string]any, now time.Time) string {
+	return toolCallKey("create_sandbox", c, req, body, now)
+}
+
+// toolCallKey is createSandboxKey for any tool that makes sandboxes
+// (fork_sandbox too): the tool's name is part of the key.
+func toolCallKey(tool string, c *Client, req *mcp.CallToolRequest, body map[string]any, now time.Time) string {
 	if c == nil || req == nil || req.Extra == nil || req.Extra.Header == nil {
 		return ""
 	}
@@ -86,7 +92,7 @@ func createSandboxKey(c *Client, req *mcp.CallToolRequest, body map[string]any, 
 	token := sha256.Sum256([]byte(c.token))
 	h := sha256.New()
 	for _, part := range [][]byte{
-		[]byte("create_sandbox"),
+		[]byte(tool),
 		token[:],
 		[]byte(session),
 		[]byte(rpcID),

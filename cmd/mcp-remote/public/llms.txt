@@ -37,6 +37,7 @@ Agent sandbox tools, offered only to a `bp_` API token with the `sandbox:write` 
 - restart_sandbox: boot a ready sandbox again from its disk; files are kept, processes are not.
 - write_file, read_file: move a file in or out (text, or base64).
 - list_sandboxes, pause_sandbox, resume_sandbox, delete_sandbox, list_sandbox_regions: manage sandboxes and pick a region.
+- fork_sandbox: fork a running sandbox into up to 20 identical sandboxes (files, memory and processes), each independent.
 - create_snapshot, list_snapshots, get_snapshot, delete_snapshot: snapshot disk and memory (or disk only) and start new sandboxes from it.
 - create_preview_url, list_preview_urls, revoke_preview_url: an HTTPS URL to a port in the sandbox, signed by default.
 

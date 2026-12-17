@@ -113,7 +113,7 @@ func TestSandboxToolsSayWhatCostsMoney(t *testing.T) {
 		t.Error("resume_sandbox does not tie a higher cap to the user's agreement")
 	}
 
-	want := map[string]string{"create_sandbox": "starts", "resume_sandbox": "restarts", "pause_sandbox": "stops", "delete_sandbox": "stops"}
+	want := map[string]string{"create_sandbox": "starts", "fork_sandbox": "starts", "resume_sandbox": "restarts", "pause_sandbox": "stops", "delete_sandbox": "stops"}
 	for _, name := range sandboxToolNames {
 		got, _ := tools[name].Meta[SandboxBillingMetaKey].(string)
 		if got != want[name] {
@@ -121,7 +121,11 @@ func TestSandboxToolsSayWhatCostsMoney(t *testing.T) {
 		}
 	}
 	// The annotation title is the same string: some clients show one, some the other.
-	for _, name := range []string{"create_sandbox", "resume_sandbox"} {
+	fork := tools["fork_sandbox"]
+	if !strings.Contains(fork.Title, "costs money") || !strings.HasPrefix(fork.Description, "Costs money:") {
+		t.Errorf("fork_sandbox does not lead with the cost: %q / %.60q", fork.Title, fork.Description)
+	}
+	for _, name := range []string{"create_sandbox", "resume_sandbox", "fork_sandbox"} {
 		if tools[name].Annotations.Title != tools[name].Title {
 			t.Errorf("%s: annotation title differs from the title", name)
 		}
@@ -146,6 +150,7 @@ func TestSandboxToolHints(t *testing.T) {
 		"resume_sandbox":       {false, false, false},
 		"delete_sandbox":       {false, true, false},
 		"list_sandbox_regions": {true, false, false},
+		"fork_sandbox":         {false, false, true},
 		"create_snapshot":      {false, false, false},
 		"list_snapshots":       {true, false, false},
 		"get_snapshot":         {true, false, false},

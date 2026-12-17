@@ -90,7 +90,7 @@ func sessionWithOptions(t *testing.T, platform *httptest.Server, token string, o
 
 var sandboxToolNames = []string{"create_sandbox", "run_command", "get_command_result", "write_file", "read_file",
 	"list_sandboxes", "pause_sandbox", "resume_sandbox", "delete_sandbox",
-	"list_sandbox_regions",
+	"list_sandbox_regions", "fork_sandbox",
 	"create_snapshot", "list_snapshots", "get_snapshot", "delete_snapshot",
 	"create_preview_url", "list_preview_urls", "revoke_preview_url",
 	"get_command_output", "kill_command", "list_processes", "restart_sandbox", "list_sandbox_sizes"}
@@ -353,5 +353,40 @@ func TestSandboxErrorDeletedAndUnknownCommand(t *testing.T) {
 	paused := (&SandboxError{Status: 409, Msg: "sandbox is not in a state that allows this", Reason: "paused"}).Error()
 	if !strings.Contains(paused, "resume_sandbox") {
 		t.Fatalf("paused lost its hint: %s", paused)
+	}
+}
+
+func TestForkSandboxTool(t *testing.T) {
+	platform, calls := fakeSandboxPlatform(t, 200, func(c sbxCall) (int, string) {
+		return 201, `{"sourceId":"` + testSbxID + `","sourceFrozenMs":240,` +
+			`"sandboxes":[{"id":"0a1b2c3d-0000-4000-8000-0000000000c1","name":"try-1","state":"ready"}],` +
+			`"errors":[{"index":2,"error":"at most 30 creates a minute","reason":"create_rate_limit"}]}`
+	})
+	cs := sessionWithToken(t, platform, sbxToken(t))
+	var out forkSandboxOut
+	decodeOut(t, callTool(t, cs, "fork_sandbox", map[string]any{"sandbox_id": testSbxID, "count": 2, "name_prefix": "try"}), &out)
+	var c sbxCall
+	for _, x := range calls() {
+		if strings.HasSuffix(x.path, "/fork") {
+			c = x
+		}
+	}
+	var body map[string]any
+	_ = json.Unmarshal(c.body, &body)
+	if c.method != "POST" || c.path != "/api/v1/sandboxes/"+testSbxID+"/fork" || c.idem == "" ||
+		body["count"] != float64(2) || body["namePrefix"] != "try" || body["waitSeconds"] != float64(45) {
+		t.Fatalf("request %+v %v", c, body)
+	}
+	if out.SourceFrozenMs != 240 || len(out.Sandboxes) != 1 || out.Sandboxes[0].Name != "try-1" || len(out.Errors) != 1 || out.Errors[0].Index != 2 {
+		t.Fatalf("out %+v", out)
+	}
+	for _, bad := range []map[string]any{
+		{"sandbox_id": testSbxID, "count": 0},
+		{"sandbox_id": testSbxID, "count": 21},
+		{"sandbox_id": "nope", "count": 2},
+	} {
+		if res := callTool(t, cs, "fork_sandbox", bad); !res.IsError {
+			t.Errorf("%v was accepted", bad)
+		}
 	}
 }

@@ -307,7 +307,7 @@ func (c *Client) sandboxCall(ctx context.Context, method, path string, params ur
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
 	}
-	if method == http.MethodPost && path == "/api/v1/sandboxes" {
+	if method == http.MethodPost && (path == "/api/v1/sandboxes" || strings.HasSuffix(path, "/fork")) {
 		// The key a retry of the same call repeats when the handler could
 		// derive one (tools_sandboxes_idem.go); a fresh one otherwise.
 		key := idempotencyKeyFrom(ctx)
@@ -637,6 +637,13 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 			"`memory` false captures the disk only: files and installed packages are kept, sandboxes boot fresh from it, and the source is frozen for about a second. "+
 			"This call waits up to 45 seconds; a snapshot still in state `creating` is finished with get_snapshot. Snapshots expire (ttl_hours, default 30 days).",
 		false, false, false), guarded(c, "create_snapshot", createSnapshot(c)))
+	mcp.AddTool(s, billed(add("fork_sandbox", "Fork a sandbox into identical copies (costs money)",
+		"Costs money: every copy is a sandbox billed per second, like create_sandbox, from its start until it is paused or deleted. Fork when the user wants several attempts from the same point, not to look something up. "+
+			"Makes `count` (1 to 20) new sandboxes, each identical to a ready sandbox at this moment: the same files, memory and running processes. Each copy then carries on on its own; writes in one are not seen by the others or by the source. "+
+			"The source keeps running; it pauses about a quarter of a second while its memory is copied. Copies are named <name_prefix>-1 and on and keep the source's size, network policy, spend cap and lifetime. "+
+			"This call waits up to 45 seconds for the copies to be ready. A copy that could not be made is listed in `errors`; past the organization's running limit nothing is made and the error says how many fit. "+
+			"A sandbox with a volume mounted cannot be forked. Delete the copies with delete_sandbox when the work is done, so billing stops.",
+		false, false, true), "starts"), guarded(c, "fork_sandbox", forkSandbox(c)))
 	mcp.AddTool(s, add("list_snapshots", "List sandbox snapshots",
 		"List the organization's snapshots in every region, newest first, with the bytes they hold and the organization's snapshot limits. `sandbox_id` lists only the snapshots taken from that sandbox.",
 		true, false, false), guarded(c, "list_snapshots", listSnapshots(c)))
@@ -1045,6 +1052,64 @@ func createSnapshot(c *Client) mcp.ToolHandlerFor[createSnapshotInput, snapshotO
 			return nil, snapshotOut{}, err
 		}
 		return nil, toSnapshotOut(p), nil
+	}
+}
+
+type forkSandboxInput struct {
+	SandboxID  string `json:"sandbox_id" jsonschema:"the ready sandbox to fork"`
+	Count      int    `json:"count" jsonschema:"how many copies to make, 1 to 20"`
+	NamePrefix string `json:"name_prefix,omitempty" jsonschema:"copies are named <name_prefix>-1 and on (default: the source's name, else fork)"`
+}
+
+type forkErrorOut struct {
+	Index  int    `json:"index" jsonschema:"the copy's number (its name's suffix)"`
+	Error  string `json:"error"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type forkSandboxOut struct {
+	SourceID       string         `json:"source_id"`
+	SourceFrozenMs int64          `json:"source_frozen_ms" jsonschema:"how long the source was paused while its memory was copied"`
+	Sandboxes      []sandboxOut   `json:"sandboxes" jsonschema:"the copies, in order of their number"`
+	Errors         []forkErrorOut `json:"errors" jsonschema:"the copies that could not be made"`
+}
+
+// sandboxForkMax must match the Platform API's.
+const sandboxForkMax = 20
+
+func forkSandbox(c *Client) mcp.ToolHandlerFor[forkSandboxInput, forkSandboxOut] {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in forkSandboxInput) (*mcp.CallToolResult, forkSandboxOut, error) {
+		if err := validSandboxID(in.SandboxID); err != nil {
+			return nil, forkSandboxOut{}, err
+		}
+		if in.Count < 1 || in.Count > sandboxForkMax {
+			return nil, forkSandboxOut{}, fmt.Errorf("count must be 1 to %d", sandboxForkMax)
+		}
+		if len(in.NamePrefix) > 56 {
+			return nil, forkSandboxOut{}, errors.New("name_prefix must be at most 56 characters")
+		}
+		body := map[string]any{"count": in.Count, "waitSeconds": sandboxAPIWait, "metadata": map[string]string{"createdVia": "mcp"}}
+		if in.NamePrefix != "" {
+			body["namePrefix"] = in.NamePrefix
+		}
+		ctx = withIdempotencyKey(ctx, toolCallKey("fork_sandbox", c, req, map[string]any{"sandbox": in.SandboxID, "body": body}, time.Now()))
+		var p struct {
+			SourceID       string            `json:"sourceId"`
+			SourceFrozenMs int64             `json:"sourceFrozenMs"`
+			Sandboxes      []platformSandbox `json:"sandboxes"`
+			Errors         []forkErrorOut    `json:"errors"`
+		}
+		if _, err := c.sandboxCall(ctx, http.MethodPost, "/api/v1/sandboxes/"+in.SandboxID+"/fork", nil, body, &p); err != nil {
+			return nil, forkSandboxOut{}, err
+		}
+		out := forkSandboxOut{SourceID: p.SourceID, SourceFrozenMs: p.SourceFrozenMs, Sandboxes: []sandboxOut{}, Errors: p.Errors}
+		for _, s := range p.Sandboxes {
+			out.Sandboxes = append(out.Sandboxes, toSandboxOut(s))
+		}
+		if out.Errors == nil {
+			out.Errors = []forkErrorOut{}
+		}
+		return nil, out, nil
 	}
 }
 

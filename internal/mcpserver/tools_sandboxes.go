@@ -610,7 +610,7 @@ func registerSandboxTools(s *mcp.Server, c *Client) {
 	createTool := billed(add("create_sandbox", "Create an agent sandbox (costs money)",
 		"Costs money: this rents a machine, billed per second to the organization's payment card for as long as it runs (the rate is cost_per_minute_usd in the answer). Create one when the user asked for code to be run or agreed to it, not to look something up. "+
 			"Creates a BuildPulse agent sandbox: a private Linux microVM with the BuildPulse CI runner image (git, Node, Python, compilers), usually ready within seconds. "+
-			"`size` picks the machine, at "+sandboxVCPUPrice()+": "+sandboxSizePriceList()+". Each size has 2 GiB of memory per vCPU and a 20 GiB disk; the default is "+sandboxDefaultSize+". Pick a larger size only when the work needs it (a big build, parallel tests). "+
+			"`size` picks the machine, at "+sandboxVCPUPrice()+": "+sandboxSizePriceList()+". Each size has 2 GiB of memory per vCPU and a 32 GiB disk; the default is "+sandboxDefaultSize+". Pick a larger size only when the work needs it (a big build, parallel tests). "+
 			"Every sandbox created here has a lifetime (timeout_minutes, default 60, at most 1440) and a hard spend cap (max_cost_usd, default 0.25, at most 25): it is paused before it would cost more. Raise either only when the user asks. "+
 			sandboxCapNote()+
 

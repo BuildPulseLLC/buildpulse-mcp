@@ -56,7 +56,7 @@ const (
 )
 
 // sandboxSizes are the sizes create_sandbox takes, smallest first, by vCPU
-// count. Memory is 2 GiB per vCPU; the disk is 20 GiB.
+// count. Memory is 2 GiB per vCPU; the disk is 32 GiB.
 var sandboxSizes = []struct {
 	name  string
 	vcpus int

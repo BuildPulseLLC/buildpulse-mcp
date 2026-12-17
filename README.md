@@ -11,7 +11,7 @@
 > Copilot, and any other MCP client.
 
 A sandbox is a microVM with 1 to 32 vCPU (2 GiB of memory per vCPU) and a
-20 GiB disk, built from the same image as BuildPulse CI runners. It costs
+32 GiB disk, built from the same image as BuildPulse CI runners. It costs
 $0.0013 per vCPU-minute ($0.0026 a minute for the default 2 vCPU), billed
 per second, and a paused sandbox costs nothing. Every
 sandbox the MCP server creates is deleted after 60 minutes and paused at
@@ -320,13 +320,23 @@ per vCPU-minute. A paused sandbox is not billed.
 | `x64-16x` | 16 | 32 GiB | $0.0208 | $1.248 |
 | `x64-32x` | 32 | 64 GiB | $0.0416 | $2.496 |
 
-Every size has a 20 GiB disk. A region offers only the sizes its machines
-can hold; `list_sandbox_sizes` shows them.
+Every size has a 32 GiB disk. If `create_sandbox` gets no `size`, the
+sandbox is `x64-2x`. Some regions offer fewer sizes, because a region only
+runs the sizes that fit on its machines. `list_sandbox_sizes` shows what a
+region offers.
 
-Every sandbox the MCP server creates has a lifetime (default 60 minutes, at
-most 24 hours) and a hard spend cap (default $0.25, $0.01 to $25), and
-pauses itself after 15 idle minutes. The cap counts the size: the default
-$0.25 lasts about 96 minutes on `x64-2x` and about 6 on `x64-32x`.
+Every sandbox the MCP server creates has three limits, so an agent left
+running can never run up a surprise bill:
+
+- **A lifetime.** The sandbox is deleted 60 minutes after it is created,
+  unless `timeout_minutes` says otherwise (up to 24 hours).
+- **An idle pause.** After 15 minutes with no activity, it pauses itself.
+- **A spend cap.** This is the most the sandbox can cost before it pauses:
+  $0.25 unless `max_cost_usd` sets another amount ($0.01 to $25).
+
+Bigger sizes spend the cap faster. $0.25 lasts about 96 minutes on `x64-2x`,
+but only about 6 minutes on `x64-32x`. For longer work on a big size, have
+the agent set a higher `max_cost_usd`.
 
 #### Network egress
 
@@ -371,7 +381,7 @@ Package managers often fetch from more than one host. npm needs
 | `restart_sandbox` | Boot a ready sandbox again from its own disk: files are kept, memory and processes are not. |
 | `write_file`, `read_file` | Move a file in or out of a sandbox (text, or base64 for binary data). |
 | `list_sandboxes` | The organization's sandboxes in every region, with state, cost so far, spend cap and why a paused one was paused. |
-| `pause_sandbox`, `resume_sandbox`, `delete_sandbox` | Pause keeps memory and disk and stops billing; a sandbox its cap paused resumes with a higher `max_cost_usd`. Delete removes it for good. |
+| `pause_sandbox`, `resume_sandbox`, `delete_sandbox` | Pause keeps memory and disk and stops billing. A sandbox that paused at its spend cap needs a higher `max_cost_usd` to resume. Delete removes it for good. |
 | `list_sandbox_regions` | The regions a sandbox can run in and the organization's default. |
 | `create_snapshot` | Snapshot a ready or paused sandbox. `memory` true (default) keeps disk and memory, so processes resume; `memory` false keeps the disk only and sandboxes boot fresh from it. Optional `name` and `ttl_hours`. |
 | `list_snapshots`, `get_snapshot`, `delete_snapshot` | List snapshots with the organization's limits, read one (waits while it is still being written), delete one. |

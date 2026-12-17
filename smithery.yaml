@@ -16,7 +16,7 @@ displayName: BuildPulse
 description: |
   Agent sandboxes, CI runners and test analytics for AI agents. With an
   API token that has the sandbox:write scope, your agent can create a
-  private Linux microVM (1 to 32 vCPU, 2 GiB of memory per vCPU, 20 GiB
+  private Linux microVM (1 to 32 vCPU, 2 GiB of memory per vCPU, 32 GiB
   disk), run commands in it, foreground or in the background, read and
   write files, snapshot it and open a preview URL to a port: 26 sandbox
   tools, $0.0013 per vCPU-minute billed per second, and every

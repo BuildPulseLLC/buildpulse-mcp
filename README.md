@@ -116,7 +116,7 @@ When a BuildPulse organization turns on **Require SSO** for an email domain, peo
 
 The lookup is rate limited per client address and answers only "SSO" or "not SSO" (the redirect itself); it reveals no more than the web app's SSO box. The lookup is not the security boundary: the Cognito pre-token-generation Lambda refuses password and social sign-ins for enforced users whatever this server does.
 
-Settings (hosted server): `COGNITO_SSO_CLIENT_ID` (the web app client id; empty turns the step off) and `MCP_SSO_LOGIN=off` (kill switch). Terraform: `.infra` variable `sso_login` (per environment, `on` in development, `off` in production until the environment repo's web client lists `https://mcp.buildpulse.io/oauth/callback`).
+Settings (hosted server): `COGNITO_SSO_CLIENT_ID` (the web app client id; empty turns the step off) and `MCP_SSO_LOGIN=off` (kill switch). Terraform: `.infra` variable `sso_login` (per environment, `on` in development and production).
 
 Known limit: the MCP app client still lists Cognito's own sign-in form (`COGNITO`), because people who sign in to MCP with an email and password have no other way in. The Cognito Lambda does not trust that client for people on an SSO-required domain, so for them "Use another sign-in method" ends in `access_denied` (`SSO_REQUIRED`) even with the right password; typing their email and continuing with SSO is the path that works, including for accounts that also have a password.
 

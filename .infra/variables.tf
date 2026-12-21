@@ -109,6 +109,6 @@ variable "sso_login" {
   type        = map(string)
   default = {
     development = "on"
-    production  = "off"
+    production  = "on"
   }
 }

@@ -130,6 +130,7 @@ func main() {
 		hostname:    hostname,
 		oauth:       oauth,
 		tools:       toolOptionsFromEnv(os.Getenv),
+		surfaces:    newSurfaceResolver(store),
 	})
 
 	srv := newHTTPServer(":"+port, handler) // timeouts and caps: edge.go
@@ -292,6 +293,10 @@ type serverDeps struct {
 	oauth *oauthServer
 	// tools are the tool-list switches (toolOptionsFromEnv).
 	tools mcpserver.Options
+	// surfaces says which sessions are ChatGPT sessions, which are served
+	// the pinned ChatGPT surface instead of the switches above (surface.go).
+	// Nil: every session is general.
+	surfaces *surfaceResolver
 }
 
 // sandboxToolOptions turns the hosted server's sandbox switches
@@ -354,15 +359,22 @@ func newHandler(d serverDeps) http.Handler {
 	// toolOptions are the tool-list switches for one request: the process's
 	// own, plus the caller's budget of refused sandbox probes and the
 	// organization lookup for the sandbox audit line.
-	toolOptions := func(r *http.Request) mcpserver.Options {
+	// A ChatGPT session (surface.go) is served the pinned ChatGPT surface,
+	// which ignores every switch.
+	toolOptions := func(r *http.Request, token string) mcpserver.Options {
 		o := d.tools
 		o.SandboxProbeGate = limits.probeGate(r)
 		o.AuditOrganization = true
+		o.ChatGPTSurface = d.surfaces.surfaceFor(r.Context(), token) == surfaceChatGPT
 		return o
 	}
 	// mayUseSandboxes is the same cached answer the tool list is built from.
 	mayUseSandboxes := func(r *http.Request, token string) bool {
-		return mcpserver.NewClient(d.platformURL, token).SandboxesVisible(r.Context(), toolOptions(r))
+		o := toolOptions(r, token)
+		if o.ChatGPTSurface {
+			return false
+		}
+		return mcpserver.NewClient(d.platformURL, token).SandboxesVisible(r.Context(), o)
 	}
 
 	// The Streamable HTTP MCP transport. The Go SDK's
@@ -397,7 +409,7 @@ func newHandler(d serverDeps) http.Handler {
 				return nil
 			}
 			client := mcpserver.NewClient(d.platformURL, token)
-			return mcpserver.NewWithOptions(client, toolOptions(r))
+			return mcpserver.NewWithOptions(client, toolOptions(r, token))
 		},
 		&mcp.StreamableHTTPOptions{Stateless: true},
 	)

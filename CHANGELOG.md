@@ -6,6 +6,11 @@ Registry entry carry the same number.
 
 ## Unreleased
 
+- Hosted server: ChatGPT sessions are served the pinned ChatGPT surface,
+  `internal/mcpserver/chatgpt_surface.json`. This is the 12 tools and the
+  server instructions OpenAI reviewed for the ChatGPT plugin 1.0.0, whatever
+  the tool switches say. Other clients are unchanged. How to ship a new
+  ChatGPT version: `docs/chatgpt-plugin.md`.
 - Sandbox volumes: `create_volume`,
   `list_volumes`, `get_volume` and `delete_volume`. A volume is a persistent
   disk that outlives its sandbox and can be mounted by a later sandbox in

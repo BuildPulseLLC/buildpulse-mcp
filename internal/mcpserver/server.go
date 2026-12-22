@@ -62,10 +62,18 @@ type Options struct {
 	// in a customer repository (tools_ubuntu26_fix.go). Stdio: on unless
 	// BUILDPULSE_UBUNTU26_FIX_TOOL=off. Hosted: MCP_UBUNTU26_FIX_TOOL=on.
 	Ubuntu26FixTool bool
+	// ChatGPTSurface serves the pinned ChatGPT surface (chatgpt_surface.go):
+	// the tools and instructions OpenAI reviewed, and no other tool,
+	// whatever the switches above say. The hosted server sets it for OAuth
+	// sessions whose code went to a ChatGPT host.
+	ChatGPTSurface bool
 }
 
 // NewWithOptions is New with the switches in Options (tools_sandboxes.go).
 func NewWithOptions(client *Client, opts Options) *mcp.Server {
+	if opts.ChatGPTSurface {
+		return newChatGPTServer(client, opts)
+	}
 	s := mcp.NewServer(ServerImplementation, &mcp.ServerOptions{
 		Instructions: "" +
 			"BuildPulse provides CI runners for GitHub Actions, CircleCI and Semaphore, with Test Intelligence built in: " +

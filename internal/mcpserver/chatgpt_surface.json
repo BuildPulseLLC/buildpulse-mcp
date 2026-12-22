@@ -1,0 +1,1327 @@
+{
+  "version": "1.0.0",
+  "reviewed": {
+    "submitted": "2026-11-20",
+    "portal_status": "approved, ready to publish",
+    "source_commit": "924cc08",
+    "note": "The tool list and server instructions OpenAI scanned and reviewed for the ChatGPT plugin BuildPulse 1.0.0. ChatGPT sessions are served exactly this. Do not edit without bumping version; see docs/chatgpt-plugin.md."
+  },
+  "instructions": "BuildPulse provides CI runners for GitHub Actions, CircleCI and Semaphore, with Test Intelligence built in: flaky-test detection, coverage and CI metrics. Every organization gets 3,000 free minutes a month with no card required, and Test Intelligence is included with every runner minute (it also works on any CI without switching runners). Use these tools to read an organization's runner usage and cost, to find out whether it is on BuildPulse runners yet, and to investigate flaky tests, CI run history, failures and coverage for a repository.\n\nCommon workflows:\n- \"Are we on BuildPulse runners?\" / \"What do our runners cost?\"  -> get_runner_status, then get_runner_usage (days=30 by default). Report the figures from the response (net_cost_usd, free_minutes_used and the rest of `totals`); never invent a price.\n- An organization with has_tenant=false has no runners yet. Relay how_to_start and point the user at the setup page: https://buildpulse.io/organizations/{orgId}/runners/setup (the orgId is the `id` from list_my_organizations).\n- \"Which runner label do I use?\" / moving a workflow onto BuildPulse  -> get_runner_configs; the `label` is the runs-on value (or the CircleCI resource class / Semaphore agent type in provider_config).\n- If the user asks a repo-scoped question without naming a repo, call list_repositories first (passing organization_id for multi-tenant users) and use the returned `name` values as the `repository` argument on later tools. Do NOT ask the user to type a repo name.\n- \"Why is my CI red?\"  -> list_recent_submissions, then get_test_history on any failing test.\n- \"Triage flaky tests.\"  -> find_flaky_tests (sort=recency), then for each interesting test, get_test_history.\n- \"Repo health snapshot.\"  -> get_repo_flakiness and get_repo_coverage.\n\nOrganizations: multi-tenant users (list_my_organizations returns 2+ orgs) MUST pass organization_id (the org's `id` UUID) on EVERY org- or repo-scoped call. The org is NOT auto-selected: if you omit organization_id when the session has 2+ orgs, the call returns an error listing the accessible orgs and their UUIDs. Read it, pick the right org, and retry with organization_id set. Single-tenant users (exactly one org) can omit organization_id; it auto-defaults to their one org.\n\nEvery tool output that names a test, repository or runner page includes a `web_url` field. Surface it back to the user as a clickable link. If a call fails with plan_required, the organization's plan does not include API access: a paid Test Intelligence plan or a paid runner subscription unlocks it (https://buildpulse.io/pricing).",
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Find flaky tests"
+      },
+      "description": "Search a repository's flaky / disruptive test inventory. Returns tests that have been intermittently failing in the last 14 days, sorted by disruptiveness (default) or recency. Filter by tags, free-text on test name / file / class, and a since-date. Use this as the entry point for any flaky-test investigation. An empty list means no test crossed the flakiness threshold in the window — it does not mean the repository is unmonitored; check get_repo_flakiness for whether results were uploaded at all. For users in multiple organizations, pass `organization_id` (call list_my_organizations first to enumerate).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "page size, 1-100 (default 25)",
+            "type": "integer"
+          },
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          },
+          "quarantined": {
+            "description": "return QUARANTINED tests instead of active flaky ones. These are exclusive: false (default) lists tests currently flaking and not quarantined; true lists the quarantine roster. There is no combined view.",
+            "type": "boolean"
+          },
+          "repository": {
+            "description": "the repository name, case-insensitive (e.g. 'widgets')",
+            "type": "string"
+          },
+          "search": {
+            "description": "optional free-text match on test name, suite, file, or classname",
+            "type": "string"
+          },
+          "since": {
+            "description": "only return tests last seen on or after this YYYY-MM-DD",
+            "type": "string"
+          },
+          "sort": {
+            "description": "'disruptivenessRatio' (default) or 'recency'",
+            "type": "string"
+          },
+          "tags": {
+            "description": "optional list of tags — matches any (OR)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "repository"
+        ],
+        "type": "object"
+      },
+      "name": "find_flaky_tests",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "tests": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "avg_duration_ms": {
+                  "description": "average per-attempt duration in milliseconds. Sort descending to find the slowest tests.",
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "class": {
+                  "type": "string"
+                },
+                "disruption_count": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "disruptiveness_ratio": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "disruptor_type": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "first_disruption_at": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "pass_rate": {
+                  "description": "fraction of runs in which this test passed (0.0-1.0). Lower = worse. Sort by this to surface unreliable tests.",
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "suite": {
+                  "type": "string"
+                },
+                "tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "time_consumed": {
+                  "description": "total time spent on this test across recent runs, in microseconds — useful as a silent indicator of retries/slow specs",
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "web_url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "web_url"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "count",
+          "tests",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "Find flaky tests"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get failures across recent CI runs"
+      },
+      "description": "Return tests that failed in any of the most recent N submissions for a repository, aggregated by test identity (name+suite+file). For each test, returns failure_count (how many of the recent runs it failed in), most_recent_failure_at, most_recent_build_url, and the failure message from the most recent occurrence. Unlike find_flaky_tests, this is NOT filtered by the statistical flakiness threshold — it surfaces every test that failed in the recent window, which matches workflows where customers only upload to BuildPulse after their own CI has already passed (so any failure observed by BuildPulse is by definition unexpected). Default window is the last 10 submissions.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "the repository name, case-insensitive (e.g. 'widgets')",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          },
+          "owner": {
+            "description": "the repository owner, case-insensitive (e.g. 'acme')",
+            "type": "string"
+          },
+          "submissions": {
+            "description": "how many recent submissions to look back across, 1-50 (default 10)",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owner",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "get_recent_failures",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "failures": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "class": {
+                  "type": "string"
+                },
+                "failure_count": {
+                  "description": "how many of the inspected submissions this test failed in",
+                  "type": "integer"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "most_recent_body": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "most_recent_build_url": {
+                  "type": "string"
+                },
+                "most_recent_duration_us": {
+                  "type": "integer"
+                },
+                "most_recent_message": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "most_recent_ran_at": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "suite": {
+                  "type": "string"
+                },
+                "test_case_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "test_case_id",
+                "name",
+                "failure_count",
+                "most_recent_ran_at",
+                "most_recent_duration_us"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "submissions_inspected": {
+            "type": "integer"
+          },
+          "unique_tests_failed": {
+            "type": "integer"
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "name",
+          "submissions_inspected",
+          "unique_tests_failed",
+          "failures",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "Get failures across recent CI runs"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get repo coverage %"
+      },
+      "description": "Return the current test coverage percentage for a repository, taken from the most recent coverage report uploaded to BuildPulse. `color` maps the value to green / light_green / yellow / red using the same thresholds as the BuildPulse coverage badge. Reach for this when the user asks \"what's our coverage?\", \"how well tested is X?\", \"is the suite healthy?\", or wants a repo health snapshot (pair it with get_repo_flakiness). `percentage` is -1 when no coverage report exists for the repository — BuildPulse only knows about coverage when the CI job uploads a report (see https://platform.buildpulse.io/docs); it is not derived from test results. For users in multiple organizations, pass `organization_id` (call list_my_organizations first to enumerate).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "the repository name (case-insensitive)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository"
+        ],
+        "type": "object"
+      },
+      "name": "get_repo_coverage",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "badge_url": {
+            "type": "string"
+          },
+          "color": {
+            "description": "green | light_green | yellow | red",
+            "type": "string"
+          },
+          "percentage": {
+            "description": "coverage percentage from the latest report; -1 if no report",
+            "type": "number"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "percentage",
+          "color",
+          "badge_url",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "Get repo coverage %"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get repo flakiness %"
+      },
+      "description": "Return the current flakiness percentage for a repository over the last 14 days — the share of CI runs disrupted by tests that failed and then passed without a code change. Higher is worse: `color` maps the value to green / yellow / red using the same thresholds as the BuildPulse badge. Reach for this when the user asks \"is the suite healthy?\", \"how flaky is X?\", \"how well tested is X?\", or wants a repo health snapshot (pair it with get_repo_coverage), then drill into individual tests with find_flaky_tests. `percentage` is -1 when BuildPulse has no test results for the repository in the window — that means nothing has been uploaded recently, not that the suite is clean. For users in multiple organizations, pass `organization_id` (call list_my_organizations first to enumerate).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "the repository name (case-insensitive)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository"
+        ],
+        "type": "object"
+      },
+      "name": "get_repo_flakiness",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "badge_url": {
+            "type": "string"
+          },
+          "color": {
+            "description": "green | yellow | red, matching the badge color thresholds",
+            "type": "string"
+          },
+          "percentage": {
+            "description": "flakiness percentage over the last 14 days; -1 if no data",
+            "type": "number"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "percentage",
+          "color",
+          "badge_url",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "Get repo flakiness %"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List configured runner sizes and labels"
+      },
+      "description": "List the BuildPulse runner sizes the organization has configured: the `label` a workflow targets (the GitHub Actions `runs-on` value, e.g. bp-ubuntu-latest-x64-2x), CI provider, vCPU, memory, architecture, list price per minute and provisioning status. For CircleCI and Semaphore, `provider_config` holds the resource class or agent type the pipeline points at (never a token). Use this when editing a workflow onto BuildPulse runners or answering \"which runner labels can I use?\". An empty list with runners activated means no size has been added yet; `web_url` is the setup page. For users in multiple organizations, pass `organization_id`.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_runner_configs",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "runners": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "arch": {
+                  "type": "string"
+                },
+                "ci_provider_type": {
+                  "description": "github_actions | circle_ci | semaphore_ci",
+                  "type": "string"
+                },
+                "cost_per_minute_usd": {
+                  "type": "number"
+                },
+                "label": {
+                  "description": "what a workflow targets, e.g. the GitHub Actions runs-on value bp-ubuntu-latest-x64-2x",
+                  "type": "string"
+                },
+                "memory_gi": {
+                  "type": "number"
+                },
+                "provider_config": {
+                  "additionalProperties": false,
+                  "description": "CircleCI / Semaphore only; never a token",
+                  "properties": {
+                    "agent_type": {
+                      "description": "Semaphore agent type",
+                      "type": "string"
+                    },
+                    "endpoint": {
+                      "description": "Semaphore organisation host",
+                      "type": "string"
+                    },
+                    "resource_class": {
+                      "description": "CircleCI resource class, namespace/name",
+                      "type": "string"
+                    }
+                  },
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "runner_type": {
+                  "type": "string"
+                },
+                "status": {
+                  "description": "creating | ready | error",
+                  "type": "string"
+                },
+                "variant": {
+                  "type": "string"
+                },
+                "vcpu": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "label",
+                "runner_type",
+                "ci_provider_type",
+                "arch",
+                "vcpu",
+                "memory_gi",
+                "cost_per_minute_usd",
+                "status"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "web_url": {
+            "description": "the Runners setup page, where sizes are added",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runners",
+          "count",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "List configured runner sizes and labels"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get BuildPulse runner status"
+      },
+      "description": "Report whether the organization has activated BuildPulse CI runners, and how to start if it has not. BuildPulse runners are drop-in runners for GitHub Actions, CircleCI and Semaphore, with Test Intelligence (flaky-test detection, coverage and CI metrics) included with every minute. Every organization gets 3,000 free minutes a month, no card required. With a tenant: `status`, `billing_mode` (free: cardless, served from the monthly grant; metered: card on file; exempt: BuildPulse's own) and `activated_at`. Without one: `how_to_start` is a sentence you can relay, and `setup_url` (https://buildpulse.io/organizations/{orgId}/runners/setup) is where activation happens: the customer picks a size and changes one line in the workflow (the runs-on label, resource class or agent type). Call this before get_runner_usage when you do not know whether the organization uses runners. For users in multiple organizations, pass `organization_id`.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_runner_status",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "activated_at": {
+            "type": "string"
+          },
+          "billing_mode": {
+            "description": "free | metered | exempt; only with has_tenant",
+            "type": "string"
+          },
+          "has_tenant": {
+            "description": "true when the organization has activated BuildPulse runners",
+            "type": "boolean"
+          },
+          "how_to_start": {
+            "description": "only without a tenant: the free-minute offer and the setup URL, ready to relay",
+            "type": "string"
+          },
+          "pricing_url": {
+            "type": "string"
+          },
+          "setup_url": {
+            "description": "where runners are activated: https://buildpulse.io/organizations/{orgId}/runners/setup",
+            "type": "string"
+          },
+          "status": {
+            "description": "tenant provisioning status; only with has_tenant",
+            "type": "string"
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_tenant",
+          "setup_url",
+          "pricing_url",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "Get BuildPulse runner status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get runner usage and cost"
+      },
+      "description": "Return what the organization's BuildPulse runners did over the last `days` days (1-90, default 30): jobs, billable minutes, cost before free minutes, free minutes used and their value, net cost, p50 and p90 job duration in seconds and p50 queue wait (only when jobs measured it). Given as `totals` and as a `breakdown` per runner size, architecture and CI provider (highest cost first). `pricing` carries the rate card (list price per runner size) and the free minutes per month, and is returned even when the organization has no runners, so use it for any estimate instead of remembering prices. Zeroed totals with an empty breakdown means nothing ran on BuildPulse runners in the window; check get_runner_status for whether runners are activated at all. For users in multiple organizations, pass `organization_id`.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "how many days back to report, 1-90 (default 30)",
+            "type": "integer"
+          },
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "get_runner_usage",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "breakdown": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "arch": {
+                  "type": "string"
+                },
+                "billable_minutes": {
+                  "type": "number"
+                },
+                "ci_provider_type": {
+                  "type": "string"
+                },
+                "cost_usd": {
+                  "type": "number"
+                },
+                "free_minutes_used": {
+                  "type": "number"
+                },
+                "free_minutes_value_usd": {
+                  "type": "number"
+                },
+                "github_list_price_usd": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "jobs": {
+                  "type": "integer"
+                },
+                "net_cost_usd": {
+                  "type": "number"
+                },
+                "p50_duration_seconds": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "p50_queue_seconds": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "p90_duration_seconds": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                },
+                "runner_type": {
+                  "type": "string"
+                },
+                "savings_percent": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ]
+                }
+              },
+              "required": [
+                "runner_type",
+                "arch",
+                "ci_provider_type",
+                "jobs",
+                "billable_minutes",
+                "cost_usd",
+                "free_minutes_used",
+                "free_minutes_value_usd",
+                "net_cost_usd"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "days": {
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "pricing": {
+            "additionalProperties": false,
+            "properties": {
+              "base_rate_usd_per_minute": {
+                "type": "number"
+              },
+              "base_runner": {
+                "type": "string"
+              },
+              "free_minutes_per_month": {
+                "type": "integer"
+              },
+              "pricing_url": {
+                "type": "string"
+              },
+              "rate_card": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "arch": {
+                      "type": "string"
+                    },
+                    "buildpulse_usd_per_minute": {
+                      "type": "number"
+                    },
+                    "github_usd_per_minute": {
+                      "type": "number"
+                    },
+                    "memory_gi": {
+                      "type": "integer"
+                    },
+                    "runner_type": {
+                      "type": "string"
+                    },
+                    "vcpu": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "runner_type",
+                    "arch",
+                    "vcpu",
+                    "memory_gi",
+                    "buildpulse_usd_per_minute",
+                    "github_usd_per_minute"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "speedup_vs_hosted": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "free_minutes_per_month",
+              "base_rate_usd_per_minute",
+              "base_runner",
+              "speedup_vs_hosted",
+              "rate_card",
+              "pricing_url"
+            ],
+            "type": "object"
+          },
+          "to": {
+            "type": "string"
+          },
+          "totals": {
+            "additionalProperties": false,
+            "properties": {
+              "billable_minutes": {
+                "type": "number"
+              },
+              "cost_usd": {
+                "description": "the minutes at BuildPulse list price, before free minutes",
+                "type": "number"
+              },
+              "free_minutes_used": {
+                "type": "number"
+              },
+              "free_minutes_value_usd": {
+                "type": "number"
+              },
+              "github_list_price_usd": {
+                "description": "reference figure: the same billable minutes at the published GitHub list price for the matching runner size; absent when no minute was on a priced size",
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "jobs": {
+                "type": "integer"
+              },
+              "net_cost_usd": {
+                "description": "cost_usd minus free_minutes_value_usd: what the invoice charges before credits",
+                "type": "number"
+              },
+              "p50_duration_seconds": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "p50_queue_seconds": {
+                "description": "median queued-to-running wait; absent when no job in the window measured it",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "p90_duration_seconds": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
+              "savings_percent": {
+                "description": "100 x (1 - cost_usd / github_list_price_usd); absent with github_list_price_usd",
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              }
+            },
+            "required": [
+              "jobs",
+              "billable_minutes",
+              "cost_usd",
+              "free_minutes_used",
+              "free_minutes_value_usd",
+              "net_cost_usd"
+            ],
+            "type": "object"
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "days",
+          "totals",
+          "breakdown",
+          "pricing",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "Get runner usage and cost"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get per-test results for a submission"
+      },
+      "description": "Return the individual test results recorded against one submission (one CI run). Use `status=\"failed\"` to filter to just the failures and errors — the typical \"red build\" set. Each result carries the test name / suite / file / class, the per-attempt duration in microseconds, the failure message, and the runner-recorded run count (1=first attempt, 2+=retries). Get a submission `id` from list_recent_submissions first.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "page size, 1-100 (default 25)",
+            "type": "integer"
+          },
+          "name": {
+            "description": "the repository name, case-insensitive (e.g. 'widgets')",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          },
+          "owner": {
+            "description": "the repository owner, case-insensitive (e.g. 'acme')",
+            "type": "string"
+          },
+          "status": {
+            "description": "optional outcome filter: 'failed' (matches failure + error — typical red build), 'failure', 'error', 'skipped', 'passed', or 'all' (default)",
+            "type": "string"
+          },
+          "submission_id": {
+            "description": "submission identifier (24-char hex). Get this from list_recent_submissions.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "name",
+          "submission_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_submission_test_results",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "submission_id": {
+            "type": "string"
+          },
+          "tests": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "description": "full failure detail — assertion message + stack trace — truncated at 2000 bytes (UTF-8 safe). Surface this verbatim to the user when they ask why a test failed; do not paraphrase the assertion text.",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "class": {
+                  "type": "string"
+                },
+                "conclusion": {
+                  "description": "passing | failure | error | skipped | unknown",
+                  "type": "string"
+                },
+                "duration_us": {
+                  "description": "per-attempt duration in microseconds",
+                  "type": "integer"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "message": {
+                  "description": "one-line failure summary; for jest-junit runners this is synthesized from the first line of body",
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "ran_at": {
+                  "type": "string"
+                },
+                "run_count": {
+                  "description": "retry attempt number (1=first attempt, 2+=retries)",
+                  "type": "integer"
+                },
+                "suite": {
+                  "type": "string"
+                },
+                "test_case_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "test_case_id",
+                "name",
+                "conclusion",
+                "duration_us",
+                "ran_at",
+                "run_count"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "name",
+          "submission_id",
+          "count",
+          "tests",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "Get per-test results for a submission"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Get test history"
+      },
+      "description": "Return the most-recent disruption (failure / flake) events for a specific test, identified by its BuildPulse test_id. Up to 10 events from the last 14 days. Each event includes the CI build URL and commit SHA — useful for correlating regressions with code changes. An empty list means the test has not been disrupted in that window; an unknown test_id is an error, not an empty result. Get test_id values from find_flaky_tests.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          },
+          "test_id": {
+            "description": "the BuildPulse test (disruptor) ID — 24-char hex (from find_flaky_tests output)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "test_id"
+        ],
+        "type": "object"
+      },
+      "name": "get_test_history",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "build_url": {
+                  "type": "string"
+                },
+                "commit_oid": {
+                  "type": "string"
+                },
+                "conclusion": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "recorded_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "build_url",
+                "commit_oid",
+                "conclusion",
+                "recorded_at"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "test_id": {
+            "type": "string"
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "test_id",
+          "count",
+          "events",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "Get test history"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List my BuildPulse organizations"
+      },
+      "description": "Return every BuildPulse organization the current MCP session can access. Multi-tenant users must call this first to discover the `id` (UUID) of the organization they want to scope subsequent tool calls to — pass that `id` as the `organization_id` argument on find_flaky_tests / get_test_history / list_recent_submissions / get_repo_flakiness / get_repo_coverage. Single-tenant callers will see exactly one entry and don't need to pass `organization_id`.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "list_my_organizations",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organizations": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "organizations"
+        ],
+        "type": "object"
+      },
+      "title": "List my BuildPulse organizations"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List recent CI runs"
+      },
+      "description": "List the most-recent test submissions (CI runs) for a repository. Each entry corresponds to one CI run that uploaded test results to BuildPulse. Reach for this first when a user asks \"why is CI red?\" or \"what changed in the last hour\". Each entry includes an `id` you can pass to get_submission_test_results to drill into the individual test results for that run.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "page size, 1-100 (default 10)",
+            "type": "integer"
+          },
+          "name": {
+            "description": "the repository name, case-insensitive (e.g. 'widgets')",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          },
+          "owner": {
+            "description": "the repository owner, case-insensitive (e.g. 'acme')",
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "list_recent_submissions",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "submissions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "build_url": {
+                  "type": "string"
+                },
+                "commit_oid": {
+                  "type": "string"
+                },
+                "id": {
+                  "description": "submission identifier (24-char hex). Pass as submission_id to get_submission_test_results to fetch per-test results for this CI run.",
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "recorded_at": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "test_result_count": {
+                  "description": "number of recorded test result attempts in this submission — retries and skipped tests included so this can exceed the number of distinct tests",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "build_url",
+                "commit_oid",
+                "recorded_at",
+                "status",
+                "test_result_count"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "web_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner",
+          "name",
+          "count",
+          "submissions",
+          "web_url"
+        ],
+        "type": "object"
+      },
+      "title": "List recent CI runs"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List repositories in a BuildPulse organization"
+      },
+      "description": "Return every repository BuildPulse is monitoring for the given organization, sorted alphabetically. An empty list means the organization has no repositories reporting to BuildPulse yet, not that the call failed. Call this whenever the user asks a repo-scoped question (\"do I have flaky tests?\", \"why is CI red?\") without naming a specific repo — the `name` field is what you pass to find_flaky_tests / list_recent_submissions / get_repo_flakiness / get_repo_coverage as their `repository` argument. For multi-tenant users, pass `organization_id` (call list_my_organizations first to enumerate); single-tenant tokens see exactly the bound org's repos.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "organization UUID (the id field from list_my_organizations). Required for multi-tenant users; ignored for single-org tokens.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "list_repositories",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "repositories": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "full_name": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "web_url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "full_name",
+                "url",
+                "web_url"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "repositories"
+        ],
+        "type": "object"
+      },
+      "title": "List repositories in a BuildPulse organization"
+    }
+  ]
+}

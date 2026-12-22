@@ -876,8 +876,21 @@ func (s *oauthServer) tokenRefresh(w http.ResponseWriter, r *http.Request) {
 
 	// The sandbox grant is decided again on every refresh. Unlike the org
 	// list above it does not fall back to the last known answer: a session
-	// that can spend money is minted only on a fresh yes.
+	// that can spend money is minted only on a fresh yes. A refresh token
+	// with no surface recorded holds no grant.
 	sandboxOrgID := s.sandboxGrantFor(r.Context(), rt.Surface, rt.SandboxOrgID, sub, email, orgIDs)
+
+	// A refresh token minted before sessions carried a surface has none. If
+	// its client's redirect URIs are ChatGPT's, the session is a ChatGPT
+	// session and is served the pinned ChatGPT surface (surface.go); the
+	// surface is written forward on the session and the rotated token.
+	if rt.Surface == "" {
+		if surface, serr := surfaceOfClient(r.Context(), s.store, rt.ClientID); serr != nil {
+			log.Printf("tokenRefresh: client lookup for the surface failed (client=%s): %v", rt.ClientID, serr)
+		} else if surface == surfaceChatGPT {
+			rt.Surface = surface
+		}
+	}
 
 	accessToken := randomHex(20)
 	if perr := s.persistSession(r.Context(), accessToken, mcpSession{

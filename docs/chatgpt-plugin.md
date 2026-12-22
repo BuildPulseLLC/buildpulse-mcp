@@ -34,6 +34,11 @@ served a pinned, versioned copy of the reviewed surface:
 - **What is not pinned.** Calls run the live handler of the tool with that
   name. A fix to what a tool returns reaches ChatGPT on deploy. A change to
   what a tool says about itself does not, until it ships as a new version.
+- **`MCP_SANDBOX_TOOLS_CHATGPT`.** Keep it `false`, as it is in production.
+  The consent screen would offer ChatGPT users a sandbox grant, but no
+  ChatGPT version lists the sandbox tools, so the grant could not be used.
+  Turn it on only together with a ChatGPT version whose pinned surface
+  lists them.
 - **Everyone else.** Claude, Cursor, other OAuth clients and `bp_` API tokens
   get the live surface, unchanged.
 
